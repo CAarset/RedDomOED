@@ -27,7 +27,8 @@ closed form (Theorems 8 and 17 of the paper).
 
 | Function | |
 |---|---|
-| `AOptimal(observations, sensors, noise_scale=...)` | the objective: `value`, `gradient`, `hessian`, `hessp`, `design_value`, `restrict` (fix sensors on/off), `posterior` (an ngsrng Gaussian for any design), `variance` (exact posterior variance map), `prior_trace`; `AOptimal.from_factors(R, C_hat, ...)` for factorisations made elsewhere |
+| `AOptimal(observations, sensors, noise_scale=...)` | the objective: `value`, `gradient`, `hessian`, `hessp` (both with a choice of `formula`, below), `design_value`, `restrict` (fix sensors on/off), `posterior` (an ngsrng Gaussian for any design), `variance` (exact posterior variance map), `prior_trace`; `AOptimal.from_factors(R, C_hat, ...)` for factorisations made elsewhere |
+| `DenseAOptimal` | the same objective with dense full-rank formulas in the whole parameter space: a reference for tests and benchmarks |
 | `solve_relaxed(J, k, method=...)` | global minimiser of $J$ over $0\le w\le1$, $\sum w\le k$, to machine precision: a lower bound for every design with $k$ sensors |
 | `certify(J, w, k)` | Theorem 3: the redundant–dominant classification of the sensors and a test of global optimality |
 | `p_continuation(J, k)` | binary designs by $p$-continuation from the relaxed optimum (Algorithm 1), with the dominant and redundant sensors fixed |
@@ -38,6 +39,44 @@ closed form (Theorems 8 and 17 of the paper).
 Sensors with several observations (here: real and imaginary parts at several frequencies) share one weight;
 `AOptimal` takes the sensor of every observation. All design linear algebra runs in float64 torch on the prior's
 device, so a prior on a GPU (`device="cuda"` in ngsrng) keeps the whole pipeline there.
+
+### Derivatives
+
+Every derivative of $J$ is a per-sensor quadratic form of an $\ell\times\ell$ matrix. With the sensor Grams
+$P_k = R_kR_k^\top$ ($R_k$: the columns of $R$ of sensor $k$), $L_w = I + \sum_k w_kP_k$, so $\partial L_w/\partial w_k
+= P_k$ and, with $G = L_w^{-1}\hat CL_w^{-1}$ and $V = \sum_l v_lP_l$,
+
+$$\frac{\partial J}{\partial w_k} = -\langle P_k, G\rangle, \qquad (Hv)_k = 2\,\langle P_k,\ L_w^{-1}VG\rangle,$$
+
+because $\mathrm dG[v] = -(T + T^\top)$ with $T = L_w^{-1}VG$. The first is the paper's
+$-\sum_{i}\lVert \hat C^{1/2}L_w^{-1}r_i\rVert^2$; the second replaces the paper's Hessian-vector product
+(three products with all of $R$) by one $\ell\times\ell$ "sandwich" and one contraction. The $P_k$ do not depend on
+the design, so `AOptimal` can precompute them ($n\ell(\ell+1)/2$ numbers, `gram=`): then $L_w$, the gradient and
+$Hv$ cost $O(n\ell^2 + \ell^3)$, independent of the number of observations per sensor, instead of $O(m\ell^2)$
+($m$ observations, $n$ sensors). `gradient(w, formula=...)` and `hessp(w, v, formula=...)` select:
+
+| formula | gradient (with $L_w$ and its factorisation) | $Hv$ (factorisation reused) |
+|---|---|---|
+| `"paper"` (Theorems 8, 17) | $2\ell^2m_w + 2\ell rm + O(\ell^3)$ | $2\ell^2m + 6\ell rm$ |
+| `"sandwich"` | (= paper) | $2\ell^2(m + m_v) + 4\ell^3$ |
+| `"gram"` | $\approx 2n\ell^2 + 3\ell^3$ | $\approx 2n\ell^2 + 4\ell^3$ |
+| `"autograd"` | reverse mode through the value | forward over reverse |
+| `DenseAOptimal` (no low rank) | $O(N^3 + N^2m)$ | $O(N^3 + N^2m)$ |
+
+(flops; $r$: rank of $\hat C$, $m_w$, $m_v$: observations of sensors with $w_k\ne0$, $v_k\ne0$; $N$: parameters.) The Gram form
+trades memory bandwidth for floating-point work, so which is faster depends on the device: `gram="auto"` (default)
+times both gradients once at set-up and keeps the faster. `benchmarks/derivatives.py` measures all of them, with
+their accuracy against 50-digit arithmetic. On the paper's problem (332 sensors, 4648 observations, $\ell = 336$),
+on a laptop CPU (milliseconds):
+
+| | paper | sandwich | gram | autograd |
+|---|---|---|---|---|
+| gradient | 29 | (= paper) | 33 | 45 |
+| $Hv$ | 74 | 44 | 25 | 187 |
+| relative error against 50-digit arithmetic (small problem) | 1.5e-13 | 1.5e-13 | 6e-14 | 1.5e-13 |
+
+The dense full-rank formulas (`DenseAOptimal`, synthetic problems with $N = 1500$ parameters) are 20–40 times slower
+than any of these and about 100 times less accurate (1e-11): their explicit inverse of $I + BWB^\top$ loses digits.
 
 ### Solvers
 
@@ -72,21 +111,13 @@ With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/CAarset/RedDomOED && cd RedDomOED
-uv sync --extra cpu     # or --extra cuda (NVIDIA) / --extra rocm (AMD, below); plus --extra casadi, --extra plot
+uv sync --extra cpu     # or --extra cuda (NVIDIA GPUs) or --extra rocm (AMD GPUs); add --extra casadi, --extra plot
 uv run pytest           # under a minute
 ```
 
-Plain `uv sync` installs PyPI's torch (CUDA on Linux). `--extra cuda` adds ngsrng's cuDSS solver for priors on
-NVIDIA GPUs. On AMD GPUs, `--extra rocm` adds ngsrng's GPU solver without cuDSS; PyTorch's ROCm build cannot be locked
-(its package index serves no metadata), so install it into the environment afterwards and run without syncing:
-
-```bash
-uv sync --extra rocm --extra casadi
-uv pip install --reinstall torch --index-url https://download.pytorch.org/whl/rocm7.2
-uv run --no-sync pytest
-```
-
-PyTorch's ROCm build keeps the device name: `device="cuda"` is the AMD GPU.
+Choose exactly one accelerator extra. Each installs PyTorch's build for that device and ngsrng's solver stack for it
+(cuDSS on NVIDIA, AMG-preconditioned CG on AMD); plain `uv sync` installs PyPI's torch, the CUDA build on Linux. Under
+ROCm, torch still names the GPU `device="cuda"`.
 
 ngsrng is installed from the `main` branch of its GitHub repository (that repository must be readable with your git
 credentials); `uv lock --upgrade-package ngsrng` moves the lock to its latest commit. Requires Python >= 3.11 and NGSolve >= 6.2.2608.
@@ -148,11 +179,11 @@ $m_0 = 24$.
 
 ## Benchmarks
 
-Two benchmarks, meant for capable hardware. Each configuration runs in its own process and appends to a JSON file;
+Three benchmarks, meant for capable hardware. Each configuration runs in its own process and appends to a JSON file;
 `--table` prints a summary. `--device cuda` is an NVIDIA GPU, or an AMD GPU with PyTorch's ROCm build.
 
 ```bash
-uv sync --extra cuda --extra casadi --group bench     # AMD: --extra rocm and the ROCm torch (above)
+uv sync --extra cuda --extra casadi --group bench     # AMD GPUs: --extra rocm
 # the design solvers on synthetic low-rank problems of growing size: Newton, Ipopt, CasADi's SQP methods,
 # Bonmin (exact binary designs, few sensors), CVXPY's conic solvers (relaxed problem only; GPU ones where installed)
 uv run python benchmarks/solvers.py --device cuda cpu --sensors 30 100 300 1000 3000 --rank 100 300 --out solvers.json
@@ -160,6 +191,9 @@ uv run python benchmarks/solvers.py --device cuda cpu --sensors 30 100 300 1000 
 uv run python examples/helmholtz_paper.py --save-factors --budgets 1 --random-trials 10 --out results/paper
 uv run python benchmarks/solvers.py --device cuda --factors results/paper/factors.npz --budget 6 24 --out paper.json
 uv run python benchmarks/solvers.py --table --out solvers.json
+# gradient and Hessian-vector formulas (paper, sandwich, gram, autograd, dense): speed and accuracy
+uv run python benchmarks/derivatives.py --device cuda cpu --params 4000 --sensors 300 1000 3000 --out derivatives.json
+uv run python benchmarks/derivatives.py --device cuda --factors results/paper/factors.npz --out derivatives.json
 # the whole pipeline on the Helmholtz problem: observation matrix, factorisation, objective, solvers, baselines
 uv run python benchmarks/benchmark.py --device cuda --maxh 0.03 0.02 --order 1 2 --rank exact 500 --out bench.json
 ```

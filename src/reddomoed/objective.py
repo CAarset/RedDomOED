@@ -10,9 +10,17 @@ L2 traces of covariance operators):
     dJ/dw_k = - sum_{i in rows(k)} |C_hat^1/2 L_w^-1 r_i|^2
     d2J/dw_k dw_l = 2 sum_{i in rows(k), j in rows(l)} (r_i^T L_w^-1 r_j) (r_i^T L_w^-1 C_hat L_w^-1 r_j)
 
-(Aarset, Inverse Problems 41 065013, 2025, Theorems 8 and 17). Only L_w depends on w: one evaluation costs one
-l x l Cholesky factorisation and two products with R, done in float64 torch on the prior's device (a GPU if the
-prior runs on one); weights and results are NumPy arrays.
+(Aarset, Inverse Problems 41 065013, 2025, Theorems 8 and 17). The same derivatives are per-sensor quadratic forms
+of l x l matrices: with the sensor Grams P_k = R_k R_k^T (R_k: the columns of sensor k), L_w = I + sum_k w_k P_k,
+G = L_w^-1 C_hat L_w^-1 and, for a direction v, V = sum_k v_k P_k,
+
+    dJ/dw_k = -<P_k, G>,        (H v)_k = 2 <P_k, L_w^-1 V G>                         (<A, B> = tr(A^T B))
+
+since dL_w[v] = V and dG[v] = -(L^-1 V G + (L^-1 V G)^T). Precomputing the P_k (n l(l+1)/2 numbers, ``gram``) makes
+value, gradient and Hessian-vector products cost O(n l^2 + l^3), independent of the number of observations per
+sensor; without them they cost O(m l^2). :meth:`AOptimal.gradient` and :meth:`AOptimal.hessp` take ``formula`` to
+select the paper's forms, these, or autograd (for comparison; see ``benchmarks/derivatives.py``). All linear algebra
+runs in float64 torch on the prior's device (a GPU if the prior runs on one); weights and results are NumPy arrays.
 """
 
 from __future__ import annotations
@@ -26,6 +34,9 @@ import torch
 __all__ = ["AOptimal"]
 
 HESSIAN_BLOCK = 1 << 24  # entries of the observation-pair blocks of a Hessian (128 MB)
+GRAM_LIMIT = 1 << 30  # gram="auto": consider the sensor Grams if they take at most this many bytes
+GRADIENT_FORMULAS = ("paper", "gram", "autograd")
+HESSP_FORMULAS = ("paper", "sandwich", "gram", "autograd")
 
 
 class AOptimal:
@@ -45,13 +56,18 @@ class AOptimal:
         Drop factorisation directions with singular value below ``rtol`` times the largest (0 keeps all).
     device : torch device, optional
         Where the design linear algebra runs (default: the prior's device).
+    gram : bool or "auto"
+        Precompute the sensor Grams P_k = R_k R_k^T (n l(l+1)/2 numbers) and evaluate L_w, gradients and Hessian-vector
+        products from them (cost independent of the observations per sensor). "auto": if they take at most
+        ``GRAM_LIMIT`` bytes and gradients from them are faster on this device (timed at set-up).
 
     Weights are local to the design variables: :meth:`restrict` fixes sensors to 1 (always on) or 0 (off) and returns
     the objective over the remaining ones; :meth:`expand` maps local weights back to all sensors. Values are always
     those of the full problem.
     """
 
-    def __init__(self, observations, sensors=None, *, noise_scale: float = 1.0, rtol: float = 0.0, device=None):
+    def __init__(self, observations, sensors=None, *, noise_scale: float = 1.0, rtol: float = 0.0, device=None,
+                 gram="auto"):
         obs = observations
         if not hasattr(obs, "R"):
             raise ValueError("observations must be factorised (LinearObservations(..., factorize=True))")
@@ -61,18 +77,18 @@ class AOptimal:
         lq = obs.lq()[:, keep]  # L Q: noise-space directions mapped to FE coefficients (free dofs)
         chat = lq.T @ (obs.prior.space.mass_free @ lq)
         self._setup(obs.R[keep], chat, sensors, noise_scale,
-                    device if device is not None else getattr(obs.prior, "device", "cpu"))
+                    device if device is not None else getattr(obs.prior, "device", "cpu"), gram)
         self.observations = obs
 
     @classmethod
-    def from_factors(cls, r, chat, sensors=None, *, noise_scale: float = 1.0, device="cpu") -> AOptimal:
+    def from_factors(cls, r, chat, sensors=None, *, noise_scale: float = 1.0, device="cpu", gram="auto") -> AOptimal:
         """The objective from precomputed factors: R (l x m) of the whitened adjoint F^T = Q R and C_hat (l x l).
 
         For factorisations made elsewhere, and for synthetic problems. Without the ngsrng observations there are no
         posteriors, variance maps or prior trace; everything else works.
         """
         obj = cls.__new__(cls)
-        obj._setup(np.asarray(r, dtype=float), np.asarray(chat, dtype=float), sensors, noise_scale, device)
+        obj._setup(np.asarray(r, dtype=float), np.asarray(chat, dtype=float), sensors, noise_scale, device, gram)
         obj.observations = None
         return obj
 
@@ -84,7 +100,7 @@ class AOptimal:
         return {"r": self._r.cpu().numpy(), "chat": (self._half.T @ self._half).cpu().numpy(),
                 "sensors": self._rows.copy()}
 
-    def _setup(self, r, chat, sensors, noise_scale, device):
+    def _setup(self, r, chat, sensors, noise_scale, device, gram="auto"):
         if noise_scale <= 0:
             raise ValueError("noise_scale must be positive")
         m = r.shape[1]
@@ -108,6 +124,14 @@ class AOptimal:
         self._ones = np.zeros(0, dtype=np.intp)  # global sensors fixed to 1
         self._base = None  # I + R_ones R_ones^T (None: identity)
         self._cache = None
+        l = self.rank
+        self._tri = torch.triu_indices(l, l, device=self.device)  # packed upper triangle of l x l matrices
+        self._tri_w = torch.where(self._tri[0] == self._tri[1], 1.0, 2.0).to(torch.float64)  # <A, B> in packed form
+        self._gram = None  # n x l(l+1)/2: packed P_k (None: not used)
+        if gram == "auto":
+            gram = n * self._tri.shape[1] * 8 <= GRAM_LIMIT and self._gram_is_faster()
+        elif gram:
+            self._gram = self._sensor_grams()
 
     def _t(self, x) -> torch.Tensor:
         return torch.as_tensor(np.ascontiguousarray(x), dtype=torch.float64, device=self.device)
@@ -169,6 +193,8 @@ class AOptimal:
         out._r = self._r[:, self._cols(cols)].contiguous()
         out._set_rows(local[self._rows[cols]])
         out._index = self._index[free]
+        if self._gram is not None:
+            out._gram = self._gram[torch.as_tensor(free, device=self.device)]
         out._cache = None
         return out
 
@@ -195,38 +221,159 @@ class AOptimal:
             raise ValueError(f"expected {self.n} weights, got shape {w.shape}")
         return w
 
-    def _factor(self, w):
-        """Cholesky factor C of L_w, X = L_w^-1 S^T and the value, cached for the last w."""
-        if self._cache is not None and np.array_equal(self._cache[0], w):
-            return self._cache
-        wr = self._t(w)[self._rows_t]
-        nz = torch.nonzero(wr).ravel()
+    def _sensor_grams(self) -> torch.Tensor:
+        """Packed upper triangles of P_k = R_k R_k^T for every local sensor (n x l(l+1)/2), in sensor blocks."""
+        l, m = self._r.shape
+        order = np.argsort(self._rows, kind="stable")
+        counts = np.bincount(self._rows, minlength=self.n)
+        start = np.concatenate([[0], np.cumsum(counts)[:-1]])
+        slot = np.arange(m) - start[self._rows[order]]  # position of every observation within its sensor
+        padded = torch.zeros(self.n, int(counts.max()), l, dtype=torch.float64, device=self.device)
+        padded[torch.as_tensor(self._rows[order], device=self.device), torch.as_tensor(slot, device=self.device)] = (
+            self._r[:, torch.as_tensor(order, device=self.device)].T)
+        out = torch.empty(self.n, self._tri.shape[1], dtype=torch.float64, device=self.device)
+        step = max(1, HESSIAN_BLOCK // (l * l))
+        for a in range(0, self.n, step):
+            blk = padded[a : a + step]
+            out[a : a + step] = (blk.transpose(1, 2) @ blk)[:, self._tri[0], self._tri[1]]
+        return out
+
+    def _gram_is_faster(self) -> bool:
+        """Time gradients at random designs with and without the sensor Grams on this device (the faster depends on
+        its memory bandwidth against its float64 throughput); keep the Grams if they win."""
+        import time
+
+        self._gram = self._sensor_grams()
+        rng = np.random.default_rng(0)
+        designs = [rng.uniform(0.0, 1.0, self.n) for _ in range(3)]
+        best = {}
+        for use in (True, False, True, False):
+            grams, self._gram = self._gram, (self._gram if use else None)
+            for w in designs:
+                self._cache = None
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize()
+                t = time.perf_counter()
+                self.gradient(w)
+                if self.device.type == "cuda":
+                    torch.cuda.synchronize()
+                best[use] = min(best.get(use, np.inf), time.perf_counter() - t)
+            self._gram = grams
+        self._cache = None
+        if best[True] >= best[False]:
+            self._gram = None
+        return self._gram is not None
+
+    def _unpack(self, packed: torch.Tensor) -> torch.Tensor:
+        """The symmetric l x l matrix of a packed upper triangle."""
+        a = torch.zeros(self.rank, self.rank, dtype=torch.float64, device=self.device)
+        a[self._tri[0], self._tri[1]] = packed
+        return a + torch.triu(a, 1).T
+
+    def _weighted_gram(self, v: torch.Tensor, gram: bool) -> torch.Tensor:
+        """sum_k v_k P_k = R diag(v per observation) R^T over the sensors with v_k != 0 (from the Grams: over all of
+        them unless few are nonzero, since gathering rows costs as much as the product)."""
+        if gram:
+            nz = torch.nonzero(v).ravel()
+            if 8 * nz.numel() >= v.numel():
+                return self._unpack(self._gram.T @ v)
+            return self._unpack(self._gram[nz].T @ v[nz])
+        vr = v[self._rows_t]
+        nz = torch.nonzero(vr).ravel()
         rn = self._r[:, nz]
-        chol = torch.linalg.cholesky((rn * wr[nz]) @ rn.T + self._lw0())
+        return (rn * vr[nz]) @ rn.T
+
+    def _contract(self, a: torch.Tensor, gram: bool) -> np.ndarray:
+        """<P_k, a> for every local sensor k (a: l x l, symmetrised)."""
+        a = 0.5 * (a + a.T)
+        if gram:
+            return (self._gram @ (self._tri_w * a[self._tri[0], self._tri[1]])).cpu().numpy()
+        return self._sum_rows((self._r * (a @ self._r)).sum(0))
+
+    def _uses_gram(self, gram: bool | None = None) -> bool:
+        if gram and self._gram is None:
+            self._gram = self._sensor_grams()
+        return self._gram is not None if gram is None else bool(gram)
+
+    def _factor(self, w):
+        """Cholesky factor C of L_w, X = L_w^-1 S^T and the value (and later the gradient and G = X X^T), cached for
+        the last w."""
+        if self._cache is not None and np.array_equal(self._cache["w"], w):
+            return self._cache
+        lw = self._weighted_gram(self._t(w), self._uses_gram()) + self._lw0()
+        chol = torch.linalg.cholesky(lw)
         x = torch.cholesky_solve(self._half.T.contiguous(), chol)
         value = float((self._half * x.T).sum()) - self._trace_chat
-        self._cache = (w.copy(), chol, x, value, None)
+        self._cache = {"w": w.copy(), "chol": chol, "x": x, "value": value}
         return self._cache
+
+    def _g(self, c) -> torch.Tensor:
+        """G = L_w^-1 C_hat L_w^-1 = X X^T at the cached point."""
+        if "g" not in c:
+            c["g"] = c["x"] @ c["x"].T
+        return c["g"]
 
     def value(self, w) -> float:
         """J(w) = tr C_post(w) - tr C0 (<= 0)."""
-        return self._factor(self._check(w))[3]
+        return self._factor(self._check(w))["value"]
 
     def value_and_gradient(self, w) -> tuple[float, np.ndarray]:
         w = self._check(w)
         c = self._factor(w)
-        if c[4] is None:
-            y = c[2].T @ self._r  # S L_w^-1 R
-            self._cache = c = (*c[:4], -self._sum_rows((y * y).sum(0)))
-        return c[3], c[4].copy()
+        if "grad" not in c:
+            c["grad"] = self.gradient(w)
+        return c["value"], c["grad"].copy()
 
-    def gradient(self, w) -> np.ndarray:
-        return self.value_and_gradient(w)[1]
+    def gradient(self, w, formula: str | None = None) -> np.ndarray:
+        """dJ/dw. ``formula``: "paper" (-|S L_w^-1 r_i|^2 summed per sensor, O(m l r)), "gram" (-<P_k, G> from the
+        sensor Grams, O(n l^2)), "autograd" (reverse mode through the value), or None (gram if precomputed, else
+        paper)."""
+        w = self._check(w)
+        formula = formula or ("gram" if self._gram is not None else "paper")
+        if formula == "autograd":
+            return torch.func.grad(self._value_torch)(self._t(w)).cpu().numpy()
+        c = self._factor(w)
+        if formula == "paper":
+            y = c["x"].T @ self._r  # S L_w^-1 R
+            return -self._sum_rows((y * y).sum(0))
+        if formula == "gram":
+            return -self._contract(self._g(c), self._uses_gram(True))
+        raise ValueError(f"unknown gradient formula {formula!r}; choose from {GRADIENT_FORMULAS}")
+
+    def hessp(self, w, v, formula: str | None = None) -> np.ndarray:
+        """Hessian-vector product H(w) v, without forming any m x m matrix. ``formula``: "paper" (Theorem 17:
+        2 sum_i z_i^T N y_i with Z = L^-1 R, Y = S L^-1 R, N = R D_v Y^T; O(m l (l + 3r))), "sandwich"
+        (2 <P_k, L^-1 V G>, V = R D_v R^T; O(m l^2)), "gram" (the same from the sensor Grams; O(n l^2 + l^3)),
+        "autograd" (forward over reverse mode through the value), or None (gram if precomputed, else sandwich)."""
+        w = self._check(w)
+        formula = formula or ("gram" if self._gram is not None else "sandwich")
+        vt = self._t(np.asarray(v, dtype=float))
+        if formula == "autograd":
+            return torch.func.jvp(torch.func.grad(self._value_torch), (self._t(w),), (vt,))[1].cpu().numpy()
+        c = self._factor(w)
+        if formula == "paper":
+            vr = vt[self._rows_t]
+            y = c["x"].T @ self._r  # S L^-1 R
+            z = torch.cholesky_solve(self._r, c["chol"])  # L^-1 R
+            nmat = (self._r * vr) @ y.T  # R D_v Y^T
+            return self._sum_rows(2.0 * (z * (nmat @ y)).sum(0))
+        if formula in ("sandwich", "gram"):
+            gram = formula == "gram" and self._uses_gram(True)
+            t = torch.cholesky_solve(self._weighted_gram(vt, gram) @ self._g(c), c["chol"])  # L^-1 V G
+            return 2.0 * self._contract(t, gram)
+        raise ValueError(f"unknown Hessian-vector formula {formula!r}; choose from {HESSP_FORMULAS}")
+
+    def _value_torch(self, w: torch.Tensor) -> torch.Tensor:
+        """J(w) as a differentiable torch function (for the autograd formulas)."""
+        lw = (self._r * w[self._rows_t]) @ self._r.T + self._lw0()
+        x = torch.cholesky_solve(self._half.T.contiguous(), torch.linalg.cholesky(lw))
+        return (self._half * x.T).sum() - self._trace_chat
 
     def hessian(self, w, subset=None) -> np.ndarray:
         """Hessian (dense, positive semidefinite), or its block on the local sensors ``subset``."""
         w = self._check(w)
-        chol, x = self._factor(w)[1:3]
+        c = self._factor(w)
+        chol, x = c["chol"], c["x"]
         subset = np.arange(self.n) if subset is None else np.asarray(subset, dtype=np.intp)
         pos = np.full(self.n, -1, dtype=np.intp)
         pos[subset] = np.arange(subset.size)
@@ -244,16 +391,6 @@ class AOptimal:
             h.index_add_(0, loc[b], t)
         h = h.cpu().numpy()
         return 0.5 * (h + h.T)
-
-    def hessp(self, w, v) -> np.ndarray:
-        """Hessian-vector product without forming any m x m matrix (cost of about three gradients)."""
-        w = self._check(w)
-        chol, x = self._factor(w)[1:3]
-        vr = self._t(v)[self._rows_t]
-        y = x.T @ self._r  # S L^-1 R
-        z = torch.cholesky_solve(self._r, chol)  # L^-1 R
-        nmat = (self._r * vr) @ y.T  # R D_v Y^T
-        return self._sum_rows(2.0 * (z * (nmat @ y)).sum(0))
 
     def design_value(self, chosen) -> float:
         """J of the binary design with the local sensors ``chosen`` on (fast for designs with few observations)."""

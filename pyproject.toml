@@ -18,12 +18,24 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Which torch (ngsrng's tensor backend). Default: PyPI's build (with CUDA on Linux). cpu: CPU-only wheels. cuda: also
-# ngsrng's cuDSS sparse direct solver on NVIDIA GPUs. rocm: ngsrng's AMG-preconditioned CG, its GPU solver without
-# cuDSS; install PyTorch's ROCm build into the environment yourself (see the README: its wheel index cannot be locked).
+# Accelerator: one command per machine, `uv sync --extra cpu | cuda | rocm` (exactly one; plain `uv sync` installs
+# PyPI's torch, which is the CUDA build on Linux). Each extra pins torch to PyTorch's build for it (sources below) and
+# adds ngsrng's solver stack for that device: cuDSS on NVIDIA GPUs, AMG-preconditioned CG on AMD GPUs.
 cpu = ["torch>=2.6"]
-cuda = ["ngsrng[gpu]"]
-rocm = ["ngsrng[amg]"]
+cuda = ["torch>=2.6", "ngsrng[gpu]"]
+# PyTorch's ROCm build depends on AMD's ROCm SDK packages, published next to it rather than on PyPI; uv takes a
+# package from a named index only if it is a direct dependency, so they are listed here.
+rocm = [
+    "torch>=2.6",
+    "ngsrng[amg]",
+    "triton-rocm", "rocm[device-all,libraries]", "rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx908",
+    "rocm-sdk-device-gfx90a", "rocm-sdk-device-gfx942", "rocm-sdk-device-gfx950", "rocm-sdk-device-gfx1010",
+    "rocm-sdk-device-gfx1011", "rocm-sdk-device-gfx1012", "rocm-sdk-device-gfx1030", "rocm-sdk-device-gfx1031",
+    "rocm-sdk-device-gfx1032", "rocm-sdk-device-gfx1033", "rocm-sdk-device-gfx1034", "rocm-sdk-device-gfx1035",
+    "rocm-sdk-device-gfx1036", "rocm-sdk-device-gfx1100", "rocm-sdk-device-gfx1101", "rocm-sdk-device-gfx1102",
+    "rocm-sdk-device-gfx1103", "rocm-sdk-device-gfx1150", "rocm-sdk-device-gfx1151", "rocm-sdk-device-gfx1152",
+    "rocm-sdk-device-gfx1153", "rocm-sdk-device-gfx1200", "rocm-sdk-device-gfx1201", "rocm-sdk-device-gfx1250",
+]
 plot = ["matplotlib>=3.9"]
 # CasADi's solvers (Ipopt, SQP methods with active-set QP solvers, Bonmin) as alternatives to the Newton solver
 casadi = ["casadi>=3.7"]
@@ -39,11 +51,45 @@ bench = ["cvxpy>=1.7"]
 
 [tool.uv.sources]
 ngsrng = { git = "https://github.com/CAarset/ngsrng", branch = "main" }  # under development: follows main
-torch = [{ index = "pytorch-cpu", extra = "cpu" }]
+torch = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-rocm", extra = "rocm" }]
+triton-rocm = { index = "pytorch-rocm", extra = "rocm" }
+rocm = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-core = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-libraries = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx908 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx90a = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx942 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx950 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1010 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1011 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1012 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1030 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1031 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1032 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1033 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1034 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1035 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1036 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1100 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1101 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1102 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1103 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1150 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1151 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1152 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1153 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1200 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1201 = { index = "pytorch-rocm", extra = "rocm" }
+rocm-sdk-device-gfx1250 = { index = "pytorch-rocm", extra = "rocm" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-rocm"
+url = "https://download.pytorch.org/whl/rocm7.14"
 explicit = true
 
 [tool.uv]
@@ -56,6 +102,8 @@ packages = ["src/reddomoed"]
 testpaths = ["tests"]
 addopts = "-ra"
 markers = ["slow: long-running reproduction tests (deselect with -m 'not slow')"]
+# torch.func imports TorchScript, which warns on Python 3.14 (unused here)
+filterwarnings = ["ignore:`torch.jit.script` is not supported:FutureWarning"]
 
 [tool.ruff]
 line-length = 120
