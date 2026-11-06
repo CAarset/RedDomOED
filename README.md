@@ -88,8 +88,8 @@ uv run --no-sync pytest
 
 PyTorch's ROCm build keeps the device name: `device="cuda"` is the AMD GPU.
 
-ngsrng is installed from its GitHub repository at the commit pinned in `pyproject.toml` (that repository must be
-readable with your git credentials). Requires Python >= 3.11 and NGSolve >= 6.2.2608.
+ngsrng is installed from the `main` branch of its GitHub repository (that repository must be readable with your git
+credentials); `uv lock --upgrade-package ngsrng` moves the lock to its latest commit. Requires Python >= 3.11 and NGSolve >= 6.2.2608.
 
 ## Quick start
 

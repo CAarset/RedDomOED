@@ -19,7 +19,6 @@ import ngsolve as ngs
 import ngsrng
 import numpy as np
 import scipy.sparse as sp
-import torch
 from netgen.occ import Circle, Glue, MoveTo, OCCGeometry
 
 #: Wave numbers of the paper's experiments.
@@ -207,8 +206,8 @@ class HelmholtzSource:
         """Mean field energy per parameter dof, (1/n) sum_j E |u_j|^2_{L2(Omega)} for f ~ ``prior``, and its standard
         error.
 
-        This is the trace tr(L^T H L) / n with H = sum_j Re(B_j^H M B_j), B_j = K_j^-1 M_load (n = parameter ndof,
-        M the state mass matrix), estimated with ngsrng's XNysTrace from ``probes`` applications of L^T H L (two
+        This is the weighted trace tr(C0 H) / n with H = sum_j Re(B_j^H M B_j), B_j = K_j^-1 M_load (n = parameter
+        ndof, M the state mass matrix), estimated by ngsrng's XNysTrace from ``probes`` applications of H (two
         Helmholtz solves per wave number each). The paper's noise variance is 0.01^2 times this quantity.
         """
         free = prior.space.free
@@ -216,17 +215,17 @@ class HelmholtzSource:
         u, v = self._real_state.TnT()
         mass = _scipy(ngs.BilinearForm(u * v * ngs.dx).Assemble().mat, (self._real_state.ndof,) * 2)
 
-        def apply(eta):
-            f = np.zeros((ndof, eta.shape[1]))
-            f[free] = np.asarray(prior.apply(torch.from_numpy(np.ascontiguousarray(eta))).double().cpu())
+        def apply_h(coeff):  # free-dof coefficients -> dual vectors of H
+            f = np.zeros((ndof, coeff.shape[1]))
+            f[free] = coeff
             dual = np.zeros_like(f)
             for omega in self.wavenumbers:
                 state = mass @ self.solve(omega, self._load @ f)
                 dual += (self._load.T @ np.conj(self.solve(omega, np.conj(state)))).real  # B^H M B f
-            return np.asarray(prior.apply_t(torch.from_numpy(np.ascontiguousarray(dual[free]))).double().cpu())
+            return dual[free]
 
-        est, err = ngsrng.xnystrace(apply, prior.nrand, probes, np.random.default_rng(seed))
-        return est / ndof, err / ndof
+        est = ngsrng.covariance_trace(prior, weight=apply_h, probes=probes, seed=seed)
+        return est.value / ndof, est.stderr / ndof
 
     def sensor_of_row(self, n_sensors: int) -> np.ndarray:
         """The sensor observed by each row of :meth:`observation_matrix`."""

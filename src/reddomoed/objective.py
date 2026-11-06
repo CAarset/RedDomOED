@@ -63,7 +63,6 @@ class AOptimal:
         self._setup(obs.R[keep], chat, sensors, noise_scale,
                     device if device is not None else getattr(obs.prior, "device", "cpu"))
         self.observations = obs
-        self._lq = lq
 
     @classmethod
     def from_factors(cls, r, chat, sensors=None, *, noise_scale: float = 1.0, device="cpu") -> AOptimal:
@@ -74,7 +73,7 @@ class AOptimal:
         """
         obj = cls.__new__(cls)
         obj._setup(np.asarray(r, dtype=float), np.asarray(chat, dtype=float), sensors, noise_scale, device)
-        obj.observations, obj._lq = None, None
+        obj.observations = None
         return obj
 
     def factors(self) -> dict:
@@ -109,7 +108,6 @@ class AOptimal:
         self._ones = np.zeros(0, dtype=np.intp)  # global sensors fixed to 1
         self._base = None  # I + R_ones R_ones^T (None: identity)
         self._cache = None
-        self._prior_local = None
 
     def _t(self, x) -> torch.Tensor:
         return torch.as_tensor(np.ascontiguousarray(x), dtype=torch.float64, device=self.device)
@@ -271,7 +269,7 @@ class AOptimal:
 
     # --------------------------------------------------------------------------------------- traces and posterior
     def prior_trace(self) -> float:
-        """tr C0 (L2 trace), exact: one-off cost of one covariance application per free dof (cached)."""
+        """tr C0 (L2 trace), exact: one-off cost of one covariance application per free dof (cached by ngsrng)."""
         return float(self._prior_covariance().trace()[0])
 
     def posterior_trace(self, w) -> float:
@@ -281,19 +279,12 @@ class AOptimal:
     def _prior_covariance(self):
         if self.observations is None:
             raise ValueError("prior traces, variance maps and posteriors need the ngsrng observations")
-        if self._prior_local is None:
-            self._prior_local = ngsrng.local_covariance(self.prior, "exact")
-        return self._prior_local
-
-    def _update(self, w):
-        """Posterior covariance update (L Q) (L_w^-1 - I) (L Q)^T as (L Q, L_w^-1 - I)."""
-        chol = self._factor(self._check(w))[1]
-        middle = torch.cholesky_inverse(chol).cpu().numpy()
-        return self._lq, 0.5 * (middle + middle.T) - np.eye(self.rank)
+        return ngsrng.local_covariance(self.prior, "exact")
 
     def variance(self, w):
         """Posterior pointwise variance as a GridFunction (exact; no new solves per design)."""
-        return self._prior_covariance().plus([self._update(w)], "design", 0).variance()
+        self._prior_covariance()
+        return self.observations.local_covariance(noise_scaling=self.observation_weights(w)).variance()
 
     def prior_variance(self):
         return self._prior_covariance().variance()

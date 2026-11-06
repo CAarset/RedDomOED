@@ -3,16 +3,16 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
-    "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform != 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
-    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
-    "python_full_version < '3.12' and sys_platform != 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform != 'darwin' and extra == 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform == 'darwin' and extra == 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
+    "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
+    "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
+    "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
+    "python_full_version < '3.12' and sys_platform != 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and sys_platform != 'darwin' and extra == 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and sys_platform == 'darwin' and extra == 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
-    "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
 ]
 conflicts = [[
@@ -478,7 +478,7 @@ cufile = [
     { name = "nvidia-cufile", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 cupti = [
-    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "nvidia-cuda-cupti", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 curand = [
     { name = "nvidia-curand", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')" },
@@ -503,7 +503,7 @@ nvrtc = [
     { name = "nvidia-cuda-nvrtc", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 nvtx = [
-    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "nvidia-nvtx", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'x86_64' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu') or (platform_machine == 'AMD64' and sys_platform == 'win32' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 nvvm = [
     { name = "nvidia-nvvm", marker = "(platform_machine == 'aarch64' and sys_platform == 'linux') or (platform_machine == 'x86_64' and sys_platform == 'linux') or (platform_machine == 'AMD64' and sys_platform == 'win32')" },
@@ -1193,7 +1193,7 @@ wheels = [
 [[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6#133506693569b5c83c5236900d501107e321a2f6" }
+source = { git = "https://github.com/CAarset/ngsrng?branch=main#9704bf3da843500a59f2cba2f9f301d02aa61ae2" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1449,7 +1449,7 @@ name = "nvidia-cudnn-cu13"
 version = "9.26.0.51"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cublas", marker = "extra != 'extra-9-reddomoed-cpu' or extra == 'extra-9-reddomoed-cuda' or extra == 'extra-9-reddomoed-rocm'" },
+    { name = "nvidia-cublas", marker = "(sys_platform == 'linux' and extra == 'extra-9-reddomoed-cuda') or extra == 'extra-9-reddomoed-rocm' or (extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/c5/1c/01e1dd3dec6ffe0baaff7e722b8946d867353d05a01301f128f1730fde0b/nvidia_cudnn_cu13-9.26.0.51-py3-none-manylinux_2_27_aarch64.whl", hash = "sha256:8e5b4f5eccff721416f70ecf4353172fc4d5cdd8ca869fe6f983a4a5b0147b20", size = 595329497, upload-time = "2026-09-10T16:45:39.945Z" },
@@ -1575,7 +1575,7 @@ name = "nvidia-nvshmem-cu13"
 version = "3.7.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "nvidia-cuda-cccl", marker = "extra != 'extra-9-reddomoed-cpu' or extra == 'extra-9-reddomoed-cuda' or extra == 'extra-9-reddomoed-rocm'" },
+    { name = "nvidia-cuda-cccl", marker = "(sys_platform == 'linux' and extra == 'extra-9-reddomoed-cuda') or extra == 'extra-9-reddomoed-rocm' or (extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
 ]
 wheels = [
     { url = "https://files.pythonhosted.org/packages/81/11/1767ef120299972822a43aceffbc81ac813aad2089d817e36e4e12aa4c9c/nvidia_nvshmem_cu13-3.7.2-py3-none-manylinux2014_aarch64.manylinux_2_17_aarch64.whl", hash = "sha256:0e748308b9e0a8a8d81859353f3e6c98fbe85a85f652a915a2ba60149a0bd124", size = 135174619, upload-time = "2026-07-17T19:24:15.404Z" },
@@ -1998,9 +1998,9 @@ requires-dist = [
     { name = "casadi", marker = "extra == 'casadi'", specifier = ">=3.7" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "ngsolve", specifier = ">=6.2.2608" },
-    { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6" },
-    { name = "ngsrng", extras = ["amg"], marker = "extra == 'rocm'", git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6" },
-    { name = "ngsrng", extras = ["gpu"], marker = "extra == 'cuda'", git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6" },
+    { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?branch=main" },
+    { name = "ngsrng", extras = ["amg"], marker = "extra == 'rocm'", git = "https://github.com/CAarset/ngsrng?branch=main" },
+    { name = "ngsrng", extras = ["gpu"], marker = "extra == 'cuda'", git = "https://github.com/CAarset/ngsrng?branch=main" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "torch", marker = "extra == 'cpu'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "reddomoed", extra = "cpu" } },
@@ -2343,12 +2343,12 @@ version = "2.15.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
-    "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version >= '3.12' and sys_platform != 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
+    "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
+    "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and sys_platform == 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and sys_platform != 'linux' and extra != 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
-    "python_full_version >= '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
     "python_full_version < '3.12' and extra != 'extra-9-reddomoed-cpu' and extra != 'extra-9-reddomoed-cuda' and extra != 'extra-9-reddomoed-rocm'",
 ]
 dependencies = [

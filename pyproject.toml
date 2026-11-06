@@ -38,7 +38,7 @@ dev = ["pytest>=8", "ruff>=0.8", "casadi>=3.7"]
 bench = ["cvxpy>=1.7"]
 
 [tool.uv.sources]
-ngsrng = { git = "https://github.com/CAarset/ngsrng", rev = "133506693569b5c83c5236900d501107e321a2f6" }
+ngsrng = { git = "https://github.com/CAarset/ngsrng", branch = "main" }  # under development: follows main
 torch = [{ index = "pytorch-cpu", extra = "cpu" }]
 
 [[tool.uv.index]]
