@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "reddomoed"
+version = "0.1.0"
+description = "A-optimal sensor placement for Bayesian linear inverse problems in NGSolve, with global optimality certificates"
+readme = "README.md"
+license = "BSD-3-Clause"
+authors = [{ name = "Christian Aarset", email = "christian.aarset@univ-amu.fr" }]
+requires-python = ">=3.11"
+dependencies = [
+    "ngsrng",
+    "ngsolve>=6.2.2608",
+    "numpy>=2.0",
+    "scipy>=1.14",
+]
+
+[project.optional-dependencies]
+# CPU-only torch wheels (ngsrng depends on torch); without this extra, torch comes from PyPI
+cpu = ["torch>=2.6"]
+plot = ["matplotlib>=3.9"]
+# Ipopt (interior point) as an alternative solver, through CasADi's bundled build
+ipopt = ["casadi>=3.7"]
+
+[project.urls]
+Paper = "https://doi.org/10.1088/1361-6420/add9bf"
+Repository = "https://github.com/CAarset/RedDomOED"
+
+[dependency-groups]
+dev = ["pytest>=8", "ruff>=0.8", "casadi>=3.7"]
+
+[tool.uv.sources]
+ngsrng = { git = "https://github.com/CAarset/ngsrng", rev = "67888a4088798b10c50052229f50d215ac94113f" }
+torch = [{ index = "pytorch-cpu", extra = "cpu" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/reddomoed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+markers = ["slow: long-running reproduction tests (deselect with -m 'not slow')"]
+
+[tool.ruff]
+line-length = 120
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
+ignore = ["E741"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["reddomoed"]

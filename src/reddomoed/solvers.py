@@ -1,0 +1,284 @@
+"""Smooth minimisation over the capped simplex  {0 <= x <= 1, sum(x) <= c}.
+
+Every design problem here has this feasible set: the relaxed problem (x = w, c = k) and the subproblems of the
+p-continuation (x = w^p). Two methods:
+
+``"newton"`` (default)
+    Accelerated projected gradient (FISTA with backtracking and adaptive restart; exact projection) until the active
+    set settles, then a primal active-set Newton method on the free variables, which converges to machine precision.
+    Only objective, gradient and Hessian blocks of the free variables are needed: with a GPU prior, all heavy linear
+    algebra stays on the device, and the method's own work is O(n) per iteration plus small dense KKT solves.
+``"ipopt"``
+    Ipopt's primal-dual interior-point method (through CasADi, ``pip install reddomoed[ipopt]``) with the exact
+    Hessian, or with ``hessian="limited-memory"`` its quasi-Newton approximation for very many variables.
+
+Both assume a decreasing objective, so that the budget is used up at a solution (Assumption 2 of the paper).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+import numpy as np
+
+__all__ = ["Problem", "Solution", "minimize", "project", "METHODS"]
+
+METHODS = ("newton", "ipopt")
+
+
+@dataclass
+class Problem:
+    """min f(x) s.t. 0 <= x <= 1, sum(x) <= budget, with oracles for f, its gradient and Hessian blocks."""
+
+    n: int
+    budget: float
+    value_and_gradient: Callable[[np.ndarray], tuple[float, np.ndarray]]
+    hessian: Callable[[np.ndarray, np.ndarray], np.ndarray]  # (x, subset) -> dense Hessian block on subset
+    convex: bool = True
+    counts: dict = field(default_factory=lambda: {"gradients": 0, "hessians": 0})
+
+    def fg(self, x):
+        self.counts["gradients"] += 1
+        return self.value_and_gradient(x)
+
+    def h(self, x, subset):
+        self.counts["hessians"] += 1
+        return self.hessian(x, subset)
+
+
+@dataclass
+class Solution:
+    x: np.ndarray
+    value: float
+    method: str
+    iterations: dict  # per phase
+    counts: dict  # oracle calls
+    status: str
+
+
+def project(x, c: float) -> np.ndarray:
+    """Euclidean projection onto {0 <= x <= 1, sum(x) <= c}: clip, or shift uniformly (bisection) if over budget."""
+    y = np.clip(x, 0.0, 1.0)
+    if y.sum() <= c:
+        return y
+    lo, hi = float(x.min()) - 1.0, float(x.max())
+    for _ in range(100):
+        mid = 0.5 * (lo + hi)
+        if np.clip(x - mid, 0.0, 1.0).sum() > c:
+            lo = mid
+        else:
+            hi = mid
+        if hi - lo <= 1e-15 * max(1.0, abs(hi)):
+            break
+    return np.clip(x - hi, 0.0, 1.0)
+
+
+def minimize(problem: Problem, x0, method: str = "newton", **options) -> Solution:
+    """Minimise ``problem`` from ``x0`` (projected onto the feasible set) with ``method`` ("newton" or "ipopt")."""
+    x0 = project(np.asarray(x0, dtype=float), problem.budget)
+    if method == "newton":
+        x, it1 = _fista(problem, x0, **{k: v for k, v in options.items() if k in ("maxiter", "rtol")})
+        x, it2, status = _active_set(problem, x, **{k: v for k, v in options.items() if k in ("maxsteps", "gtol")})
+        iterations = {"projected_gradient": it1, "newton": it2}
+    elif method == "ipopt":
+        x, iterations, status = _ipopt(problem, x0, **options)
+    else:
+        raise ValueError(f"unknown method {method!r}; choose from {METHODS}")
+    value, _ = problem.fg(x)
+    return Solution(x, value, method, iterations, dict(problem.counts), status)
+
+
+def _fista(p: Problem, x, maxiter: int = 500, rtol: float = 1e-9):
+    """Accelerated projected gradient with backtracking and function-value restart, stopped when the iterates and
+    the objective settle (to rtol): an approximate solution whose active set the Newton phase completes."""
+    f, g = p.fg(x)
+    step = 1.0 / max(float(np.abs(g).max()), 1e-300)
+    y, fy, gy, theta = x, f, g, 1.0
+    it = 0
+    while it < maxiter:
+        it += 1
+        while True:
+            xn = project(y - step * gy, p.budget)
+            fn, gn = p.fg(xn)
+            d = xn - y
+            if fn <= fy + gy @ d + (d @ d) / (2.0 * step) + 1e-15 * abs(fy) or step < 1e-30:
+                break
+            step *= 0.5
+        if fn > f:  # restart the momentum from the last iterate
+            y, fy, gy, theta = x, f, g, 1.0
+            continue
+        theta_n = 0.5 * (1.0 + np.sqrt(1.0 + 4.0 * theta**2))
+        moved, decrease = float(np.abs(xn - x).max()), f - fn
+        y = project(xn + (theta - 1.0) / theta_n * (xn - x), p.budget)
+        x, f, g, theta = xn, fn, gn, theta_n
+        if moved < 1e-9 or decrease <= rtol * abs(f):
+            break
+        fy, gy = p.fg(y)
+        step *= 1.5
+    return x, it
+
+
+def _active_set(p: Problem, x, maxsteps: int = 500, gtol: float = 1e-13, bound: float = 1e-10, mtol: float = 1e-12):
+    """Primal active-set Newton method for min f(x), 0 <= x <= 1, sum(x) = c (the budget is active).
+
+    Variables at a bound form the working set. On the free variables F, the Newton step solves
+    [H_FF 1; 1^T 0] [d; nu] = [-grad_F; 0] (H_FF + mu I with growing mu if it is not a descent direction, e.g. for
+    the nonconvex continuation subproblems); steps are shortened to stay feasible (a blocking variable joins the
+    working set) and backtracked; where the Newton direction would leave the box at once, projected steepest descent
+    is used instead. When the step vanishes, the bound multipliers grad_i + nu are checked (>= 0 at 0, <= 0 at 1):
+    the worst violator is released, or the method stops at a KKT point (the global minimum if f is convex).
+    """
+    c = p.budget
+    x = _project_equal(x, c)
+    at0, at1 = x <= bound, x >= 1.0 - bound
+    x[at0], x[at1] = 0.0, 1.0
+    inner = ~(at0 | at1)
+    if inner.any():
+        x[inner] = _project_equal(x[inner], c - at1.sum())
+    steps, status, stuck, slow = 0, "max_steps", 0, 0
+    while steps < maxsteps:
+        steps += 1
+        free = np.flatnonzero(~(at0 | at1))
+        value, g = p.fg(x)
+        d = np.zeros(0)
+        if free.size > 1:
+            d = _newton_direction(p.h(x, free), g[free])
+        gf = g[free]
+        if free.size <= 1 or np.abs(d).max() <= 1e-15 or np.ptp(gf) <= gtol * np.abs(gf).mean() or slow > 3:
+            if free.size:
+                nu = -float(g[free].mean())
+            else:  # binary: a multiplier exists iff max_{x=1} grad <= min_{x=0} grad; test the midpoint
+                nu = -0.5 * (float(g[at0].min(initial=0.0)) + float(g[at1].max(initial=0.0)))
+            m0 = np.where(at0, g + nu, np.inf)
+            m1 = np.where(at1, -(g + nu), np.inf)
+            i0, i1 = int(np.argmin(m0)), int(np.argmin(m1))
+            if min(m0[i0], m1[i1]) >= -mtol * float(np.abs(g).max()):
+                status = "kkt"
+                break
+            if free.size <= 1:  # the budget pins a single free variable: release a pair
+                at0[i0] = at1[i1] = False
+            elif m0[i0] <= m1[i1]:
+                at0[i0] = False
+            else:
+                at1[i1] = False
+            continue
+        xf = x[free]
+        if (((xf <= 0.0) & (d < 0)) | ((xf >= 1.0) & (d > 0))).any():
+            # the Newton direction leaves the box at a variable just released from a bound (an indefinite Hessian
+            # can do that): projected steepest descent moves it inwards, as its multiplier says
+            d = -(g[free] - g[free].mean())
+        with np.errstate(divide="ignore", invalid="ignore"):
+            limits = np.where(d > 0, (1.0 - xf) / d, np.where(d < 0, -xf / d, np.inf))
+        block = int(np.argmin(limits))
+        tmax = float(limits[block])
+        t = min(1.0, tmax)
+        slope = float(g[free] @ d)
+        trial = x.copy()
+        while t > 1e-12:
+            trial[free] = np.clip(xf + t * d, 0.0, 1.0)
+            if p.fg(trial)[0] <= value + 1e-4 * t * slope:
+                break
+            t *= 0.5
+        else:
+            if tmax > 1e-12:  # no decrease along a descent direction: stationary to rounding
+                status = "stalled"
+                break
+        stuck = stuck + 1 if t <= 1e-12 else 0
+        slow = slow + 1 if value - p.fg(trial)[0] <= 1e-15 * abs(value) else 0  # stagnation (rounding)
+        if stuck > 3:  # no progress in several steps (cycling between a bound and the interior)
+            status = "stalled"
+            break
+        x = trial
+        if t == tmax:  # the blocking variable reached its bound
+            j = free[block]
+            if d[block] > 0:
+                x[j], at1[j] = 1.0, True
+            else:
+                x[j], at0[j] = 0.0, True
+    return x, steps, status
+
+
+def _newton_direction(h, g):
+    """Descent direction on {1^T d = 0}: (H + mu I) d + nu 1 = -g with the smallest mu >= 0 that makes it descend."""
+    n = g.size
+    scale = max(float(np.trace(h)) / n, 1e-300)
+    ones = np.ones((n, 1))
+    for mu in (1e-14 * scale, *(scale * 10.0 ** e for e in range(-8, 4))):
+        kkt = np.block([[h + mu * np.eye(n), ones], [ones.T, np.zeros((1, 1))]])
+        try:
+            d = np.linalg.solve(kkt, np.concatenate([-g, [0.0]]))[:-1]
+        except np.linalg.LinAlgError:
+            continue
+        if np.isfinite(d).all() and g @ d < 0 or np.abs(d).max() <= 1e-14:
+            return d
+    return -(g - g.mean())  # projected steepest descent
+
+
+def _project_equal(x, c):
+    """Projection onto {0 <= x <= 1, sum(x) = c}."""
+    lo, hi = float(x.min()) - 1.0, float(x.max()) + 1.0
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        if np.clip(x - mid, 0.0, 1.0).sum() > c:
+            lo = mid
+        else:
+            hi = mid
+    return np.clip(x - 0.5 * (lo + hi), 0.0, 1.0)
+
+
+def _ipopt(p: Problem, x0, tol: float = 1e-10, maxiter: int = 1000, hessian: str = "exact", print_level: int = 0,
+           **ipopt_options):
+    """Ipopt through CasADi, with the problem's own gradient and (unless limited-memory) exact Hessian."""
+    try:
+        import casadi as ca
+    except ImportError as err:
+        raise ImportError("method='ipopt' needs CasADi (bundles Ipopt): pip install 'reddomoed[ipopt]'") from err
+    n = p.n
+    everything = np.arange(n)
+    dense = ca.Sparsity.dense
+
+    def arr(a):
+        return np.asarray(a, dtype=float).ravel()
+
+    class _Callback(ca.Callback):
+        def __init__(self, name, n_in, sp_in, sp_out, fn, jac=None):
+            ca.Callback.__init__(self)
+            self._n_in, self._sp_in, self._sp_out, self._fn, self._jac = n_in, sp_in, sp_out, fn, jac
+            self.construct(name, {})
+
+        def get_n_in(self):
+            return self._n_in
+
+        def get_n_out(self):
+            return 1
+
+        def get_sparsity_in(self, i):
+            return self._sp_in
+
+        def get_sparsity_out(self, i):
+            return self._sp_out
+
+        def eval(self, arg):
+            return [self._fn(arr(arg[0]))]
+
+        def has_jacobian(self):
+            return self._jac is not None
+
+        def get_jacobian(self, name, inames, onames, opts):
+            x, out = ca.MX.sym("x", n), ca.MX.sym("out", *self._sp_out.shape)
+            return ca.Function(name, [x, out], [self._jac(x)], inames, onames, opts)
+
+    hess = _Callback("hessian", 2, dense(n, 1), dense(n, n), lambda x: p.h(x, everything))
+    grad = _Callback("gradient", 1, dense(n, 1), dense(n, 1), lambda x: p.fg(x)[1],
+                     (lambda x: hess(x, x)) if hessian == "exact" else None)
+    obj = _Callback("objective", 1, dense(n, 1), dense(1, 1), lambda x: p.fg(x)[0], lambda x: grad(x).T)
+    x = ca.MX.sym("x", n)
+    opts = {"ipopt.sb": "yes", "ipopt.print_level": print_level, "print_time": False, "ipopt.tol": tol,
+            "ipopt.max_iter": maxiter, "ipopt.hessian_approximation": hessian,
+            "ipopt.bound_relax_factor": 0.0, "ipopt.honor_original_bounds": "yes"}
+    opts |= {f"ipopt.{k}": v for k, v in ipopt_options.items()}
+    solver = ca.nlpsol("design", "ipopt", {"x": x, "f": obj(x), "g": ca.sum1(x)}, opts)
+    sol = solver(x0=x0, lbx=0.0, ubx=1.0, lbg=-np.inf, ubg=p.budget)
+    stats = solver.stats()
+    return project(arr(sol["x"]), p.budget), {"ipopt": int(stats.get("iter_count", -1))}, str(stats["return_status"])

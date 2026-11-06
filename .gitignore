@@ -205,3 +205,11 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Project-local tooling, caches and scratch work
+.tools/
+.cache/
+.scratch/
+
+# Output of the example scripts
+results/
