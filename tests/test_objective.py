@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from ngsrng.reference import covariance_errors, exact_covariance, sampler_covariance
 
-from reddomoed import AOptimal, data_variance
+from reddomoed import AOptimal
 
 
 def dense_posterior(small, w, noise_scale=1.0):
@@ -90,16 +90,6 @@ def test_posterior_and_variance_map(small, small_objective):
     assert ngs.Integrate(var, small["prior"].space.mesh) == pytest.approx(obj.posterior_trace(w), rel=1e-9)
 
 
-def test_data_variance(small):
-    obs = small["obs"]
-    s0 = exact_covariance(small["prior"])
-    g = obs.G[:, small["prior"].space.free].toarray()
-    expected = np.diag(g @ s0 @ g.T)
-    np.testing.assert_allclose(data_variance(obs), expected, rtol=1e-9)
-    low = ngsrng.LinearObservations(small["prior"], obs.G, noise=small["var"], rank=5)
-    np.testing.assert_allclose(data_variance(low, chunk=7), expected, rtol=1e-9)  # exact without the factorisation
-
-
 def test_input_checks(small):
     with pytest.raises(ValueError):
         AOptimal(small["obs"], small["sensors"][:-1])
@@ -117,9 +107,9 @@ def test_input_checks(small):
 def test_from_factors(small_objective):
     obj = small_objective
     obs = obj.observations
-    lq = obs._get_lq()
+    lq = obs.lq()
     chat = lq.T @ (obs.prior.space.mass_free @ lq)
-    raw = AOptimal.from_factors(obs.r, chat, obj._sensor_of_row)
+    raw = AOptimal.from_factors(obs.R, chat, obj._sensor_of_row)
     w = np.random.default_rng(8).uniform(0, 1, obj.n)
     assert raw.value(w) == pytest.approx(obj.value(w), rel=1e-12)
     np.testing.assert_allclose(raw.gradient(w), obj.gradient(w), rtol=1e-12)

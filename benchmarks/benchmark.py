@@ -63,7 +63,7 @@ def run_one(cfg: dict) -> dict:
     obs = timed("factorisation", lambda: ngsrng.LinearObservations(prior, g, noise=1.0, rank=rank,
                                                                      power_iterations=cfg["power_iterations"]))
     rows = model.sensor_of_row(len(sensors))
-    level = 1e-2 * float(np.mean(oed.data_variance(obs))) if obs.exact else 1e-2
+    level = 1e-2 * float(np.mean(obs.data_variance())) if obs.exact else 1e-2
     obj = timed("objective_setup", lambda: oed.AOptimal(obs, rows, noise_scale=level))
     rec["sizes"] = {"parameter_ndof": model.parameter_space.ndof, "state_ndof": model.state_space.ndof,
                     "sensors": len(sensors), "observations": int(g.shape[0]), "nrand": int(prior.nrand),

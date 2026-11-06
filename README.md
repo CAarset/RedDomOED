@@ -88,7 +88,7 @@ sensors = hz.ring_sensors(mesh, 50, *geometry.sensor_radii)        # 72 candidat
 model = hz.HelmholtzSource(mesh, order=1)                          # 7 wave numbers: 14 observations per sensor
 prior = hz.prior(model.parameter_space)
 observations = ngsrng.LinearObservations(prior, model.observation_matrix(sensors), noise=1.0)
-sigma2 = 1e-4 * oed.data_variance(observations).mean()           # noise standard deviation: 1% of the data's
+sigma2 = 1e-4 * observations.data_variance().mean()           # noise standard deviation: 1% of the data's
 J = oed.AOptimal(observations, model.sensor_of_row(len(sensors)), noise_scale=sigma2)
 
 relaxed = oed.solve_relaxed(J, 6)

@@ -765,7 +765,7 @@ wheels = [
 [[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?rev=67888a4088798b10c50052229f50d215ac94113f#67888a4088798b10c50052229f50d215ac94113f" }
+source = { git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6#133506693569b5c83c5236900d501107e321a2f6" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1128,7 +1128,7 @@ requires-dist = [
     { name = "casadi", marker = "extra == 'ipopt'", specifier = ">=3.7" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "ngsolve", specifier = ">=6.2.2608" },
-    { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?rev=67888a4088798b10c50052229f50d215ac94113f" },
+    { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?rev=133506693569b5c83c5236900d501107e321a2f6" },
     { name = "numpy", specifier = ">=2.0" },
     { name = "scipy", specifier = ">=1.14" },
     { name = "torch", marker = "extra == 'cpu'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "reddomoed", extra = "cpu" } },

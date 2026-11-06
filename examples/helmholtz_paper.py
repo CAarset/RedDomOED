@@ -101,7 +101,7 @@ def main():
         log["field_energy"] = [energy, energy_err]
         sigma2 = args.noise_level * energy
     else:
-        sigma2 = args.noise_level * float(oed.data_variance(obs).mean())
+        sigma2 = args.noise_level * float(obs.data_variance().mean())
     J = oed.AOptimal(obs, model.sensor_of_row(len(sensors)), noise_scale=sigma2, rtol=args.rtol)
     trace0 = J.prior_trace()
     t = stage("objective", t)

@@ -26,7 +26,7 @@ model = hz.HelmholtzSource(mesh, order=1)
 prior = hz.prior(model.parameter_space)  # (1 - 0.01125 Laplace)^-2 with a variance-preserving Robin condition
 
 observations = ngsrng.LinearObservations(prior, model.observation_matrix(sensors), noise=1.0)
-sigma2 = 1e-4 * oed.data_variance(observations).mean()  # noise: 1% of the RMS of the data
+sigma2 = 1e-4 * observations.data_variance().mean()  # noise: 1% of the RMS of the data
 J = oed.AOptimal(observations, model.sensor_of_row(len(sensors)), noise_scale=sigma2)
 trace0, k = J.prior_trace(), 6
 

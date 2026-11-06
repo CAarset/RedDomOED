@@ -211,8 +211,6 @@ class HelmholtzSource:
         M the state mass matrix), estimated with ngsrng's XNysTrace from ``probes`` applications of L^T H L (two
         Helmholtz solves per wave number each). The paper's noise variance is 0.01^2 times this quantity.
         """
-        from ngsrng.covariance import xnystrace
-
         free = prior.space.free
         ndof = self.parameter_space.ndof
         u, v = self._real_state.TnT()
@@ -227,7 +225,7 @@ class HelmholtzSource:
                 dual += (self._load.T @ np.conj(self.solve(omega, np.conj(state)))).real  # B^H M B f
             return np.asarray(prior.apply_t(torch.from_numpy(np.ascontiguousarray(dual[free]))).double().cpu())
 
-        est, err = xnystrace(apply, prior.nrand, probes, np.random.default_rng(seed))
+        est, err = ngsrng.xnystrace(apply, prior.nrand, probes, np.random.default_rng(seed))
         return est / ndof, err / ndof
 
     def sensor_of_row(self, n_sensors: int) -> np.ndarray:

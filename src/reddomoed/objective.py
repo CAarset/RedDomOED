@@ -23,24 +23,7 @@ import ngsrng
 import numpy as np
 import torch
 
-__all__ = ["AOptimal", "data_variance"]
-
-
-def data_variance(observations, chunk: int = 256) -> np.ndarray:
-    """Prior variance of every observation, Var((G f)_i) = (G C0 G^T)_ii = |L^T g_i|^2 (exact).
-
-    Free after an exact factorisation (F^T = Q R with orthonormal Q: (G C0 G^T)_ii = Gamma_ii |r_i|^2); otherwise one
-    application of L^T per observation, ``chunk`` at a time.
-    """
-    obs = observations
-    if getattr(obs, "exact", False) and obs.wkind == "diag":
-        return np.sum(obs.r**2, axis=0) / obs.wdata**2
-    gt = obs.gf.T.tocsc()
-    out = np.empty(obs.m)
-    for i in range(0, obs.m, chunk):
-        lt = obs.prior.apply_t(torch.from_numpy(gt[:, i : i + chunk].toarray()))
-        out[i : i + chunk] = (lt.double() ** 2).sum(0).cpu().numpy()
-    return out
+__all__ = ["AOptimal"]
 
 
 class AOptimal:
@@ -68,14 +51,14 @@ class AOptimal:
 
     def __init__(self, observations, sensors=None, *, noise_scale: float = 1.0, rtol: float = 0.0, device=None):
         obs = observations
-        if not hasattr(obs, "r"):
+        if not hasattr(obs, "R"):
             raise ValueError("observations must be factorised (LinearObservations(..., factorize=True))")
-        if obs.wkind != "diag":
+        if obs.correlated_noise:
             raise ValueError("design weights need uncorrelated noise (a noise variance per observation)")
-        keep = obs.sv > rtol * obs.sv.max()
-        lq = obs._get_lq()[:, keep]  # L Q: noise-space directions mapped to FE coefficients (free dofs)
+        keep = obs.singular_values > rtol * obs.singular_values.max()
+        lq = obs.lq()[:, keep]  # L Q: noise-space directions mapped to FE coefficients (free dofs)
         chat = lq.T @ (obs.prior.space.mass_free @ lq)
-        self._setup(obs.r[keep], chat, sensors, noise_scale,
+        self._setup(obs.R[keep], chat, sensors, noise_scale,
                     device if device is not None else getattr(obs.prior, "device", "cpu"))
         self.observations = obs
         self._lq = lq
