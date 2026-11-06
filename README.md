@@ -33,7 +33,7 @@ closed form (Theorems 8 and 17 of the paper).
 | `p_continuation(J, k)` | binary designs by $p$-continuation from the relaxed optimum (Algorithm 1), with the dominant and redundant sensors fixed |
 | `greedy(J, k)`, `random_search(J, k)` | reference designs (greedy gains of all candidates in closed form; random or exhaustive search) |
 | `reddomoed.helmholtz` | the paper's Helmholtz source problem: geometry, sensor rings, forward operator, prior |
-| `reddomoed.solvers` | the optimisation methods below, for any smooth objective on the capped simplex |
+| `reddomoed.solvers` | the optimisation methods below (built-in Newton, or CasADi's solvers), for any smooth objective on the capped simplex |
 
 Sensors with several observations (here: real and imaginary parts at several frequencies) share one weight;
 `AOptimal` takes the sensor of every observation. All design linear algebra runs in float64 torch on the prior's
@@ -43,24 +43,28 @@ device, so a prior on a GPU (`device="cuda"` in ngsrng) keeps the whole pipeline
 
 Every design problem here (the relaxed problem, and each step of the $p$-continuation in the variables $z=w^p$)
 minimises a smooth function over the capped simplex $\{0\le x\le 1,\ \sum x\le c\}$, with exact gradients,
-Hessian blocks and Hessian-vector products available on the device. Two methods (`method=` in `solve_relaxed` and
-`p_continuation`):
+Hessian blocks and Hessian-vector products evaluated on the device. `method=` in `solve_relaxed` and `p_continuation`:
 
 - `"newton"` (default): accelerated projected gradient (FISTA with backtracking and adaptive restart, exact
   projection onto the capped simplex) until the active set settles, then a primal active-set Newton method on the
   free variables, which converges to machine precision; a safeguarded variant handles the nonconvex continuation
-  steps. The heavy work is objective/gradient/Hessian evaluations on the device; the method itself is O(n) per
-  iteration plus small dense solves, so it scales to many sensors.
-- `"ipopt"`: the interior-point solver [Ipopt](https://github.com/coin-or/Ipopt) with the exact Hessian (or
-  `hessian="limited-memory"` for very many sensors), through [CasADi](https://web.casadi.org)'s bundled build
-  (`uv sync --extra ipopt`). A robust reference on the CPU; the relaxed solution is polished by the Newton
-  method so that its certificate holds to machine precision.
+  steps. It needs Hessians only on the free sensors (a few dozen), so it scales to many sensors.
+- any [CasADi](https://web.casadi.org) `nlpsol` plugin (`uv sync --extra casadi`), given the gradient and the
+  exact dense Hessian as callbacks: `"ipopt"` ([Ipopt](https://github.com/coin-or/Ipopt), interior point;
+  `hessian="limited-memory"` for very many sensors) and `"sqpmethod"` (SQP with an active-set QP solver,
+  `qpsol="qrqp"`, `"qpoases"`, `"highs"` or `"daqp"`). They run on the CPU while the objective evaluates on its
+  device, and `solve_relaxed` polishes their solution with the Newton phase so that the certificate holds to
+  machine precision. `"sqpmethod"` solves the convex relaxed problem in a handful of iterations, but its
+  convexification fails on the nonconvex continuation steps (CasADi 3.8); use `"ipopt"` there.
+- exact binary designs: `reddomoed.solvers.minimize(relaxed_problem(J, k), x0, method="bonmin", discrete=True)`
+  runs Bonmin's branch and bound (exact for this convex objective), practical for a few dozen sensors.
 
-These were chosen after reviewing the alternatives: PyTorch has no high-profile solver for bound- and
-linearly-constrained problems (pytorch-minimize's constrained path wraps SciPy's `trust-constr` on the CPU; Cooper and
-GeoTorch target Lagrangian and manifold constraints), the GPU interior-point solvers live in Julia
-([MadNLP](https://github.com/MadNLP/MadNLP.jl)) and JAX (jaxipm), and NVIDIA cuOpt solves LP/QP/MILP rather than
-general smooth objectives. `benchmarks/solvers.py` compares the methods at scale (below).
+CasADi is the single external source of solvers: its wheel bundles Ipopt, the SQP methods with their QP solvers and
+Bonmin, and MadNLP (interior point on NVIDIA GPUs) plugs in the same way once MadNLP's library `libMad.so` is
+installed. Convex conic solvers (CVXPY with Clarabel, SCS or MOSEK, or the GPU solvers CuClarabel and cuOpt) can
+solve the relaxed problem as a second-order cone program, but not the continuation, and that program's data grow
+as rank² × observations. PyTorch has no established solver for bound- and linearly-constrained problems.
+`benchmarks/solvers.py` compares all of these (below).
 
 ## Installation
 
@@ -68,9 +72,21 @@ With [uv](https://docs.astral.sh/uv/):
 
 ```bash
 git clone https://github.com/CAarset/RedDomOED && cd RedDomOED
-uv sync                 # --extra cpu: CPU-only torch; --extra plot: matplotlib; --extra ipopt: Ipopt
+uv sync --extra cpu     # or --extra cuda (NVIDIA) / --extra rocm (AMD, below); plus --extra casadi, --extra plot
 uv run pytest           # under a minute
 ```
+
+Plain `uv sync` installs PyPI's torch (CUDA on Linux). `--extra cuda` adds ngsrng's cuDSS solver for priors on
+NVIDIA GPUs. On AMD GPUs, `--extra rocm` adds ngsrng's GPU solver without cuDSS; PyTorch's ROCm build cannot be locked
+(its package index serves no metadata), so install it into the environment afterwards and run without syncing:
+
+```bash
+uv sync --extra rocm --extra casadi
+uv pip install --reinstall torch --index-url https://download.pytorch.org/whl/rocm7.2
+uv run --no-sync pytest
+```
+
+PyTorch's ROCm build keeps the device name: `device="cuda"` is the AMD GPU.
 
 ngsrng is installed from its GitHub repository at the commit pinned in `pyproject.toml` (that repository must be
 readable with your git credentials). Requires Python >= 3.11 and NGSolve >= 6.2.2608.
@@ -132,15 +148,25 @@ $m_0 = 24$.
 
 ## Benchmarks
 
-Two benchmarks, meant for capable hardware (each configuration runs in its own process and appends to a JSON file;
-`--table` prints a summary):
+Two benchmarks, meant for capable hardware. Each configuration runs in its own process and appends to a JSON file;
+`--table` prints a summary. `--device cuda` is an NVIDIA GPU, or an AMD GPU with PyTorch's ROCm build.
 
 ```bash
+uv sync --extra cuda --extra casadi --group bench     # AMD: --extra rocm and the ROCm torch (above)
+# the design solvers on synthetic low-rank problems of growing size: Newton, Ipopt, CasADi's SQP methods,
+# Bonmin (exact binary designs, few sensors), CVXPY's conic solvers (relaxed problem only; GPU ones where installed)
+uv run python benchmarks/solvers.py --device cuda cpu --sensors 30 100 300 1000 3000 --rank 100 300 --out solvers.json
+# the same on the paper's problem (its factors saved by the reproduction run)
+uv run python examples/helmholtz_paper.py --save-factors --budgets 1 --random-trials 10 --out results/paper
+uv run python benchmarks/solvers.py --device cuda --factors results/paper/factors.npz --budget 6 24 --out paper.json
+uv run python benchmarks/solvers.py --table --out solvers.json
 # the whole pipeline on the Helmholtz problem: observation matrix, factorisation, objective, solvers, baselines
 uv run python benchmarks/benchmark.py --device cuda --maxh 0.03 0.02 --order 1 2 --rank exact 500 --out bench.json
-# the design solvers alone on synthetic low-rank problems of growing size
-uv run python benchmarks/solvers.py --device cuda --sensors 300 3000 30000 --rank 300 1000 --out solvers.json
 ```
+
+`benchmarks/solvers.py --methods all` adds the remaining CasADi plugins and QP solvers, MadNLP (if CasADi can load
+it) and the GPU conic solvers; methods that do not fit a problem (dense Hessians of very many sensors, Bonmin beyond
+a few dozen sensors, conic programs with too much data) are skipped and say why.
 
 ## Citation
 

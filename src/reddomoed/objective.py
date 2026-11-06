@@ -25,6 +25,8 @@ import torch
 
 __all__ = ["AOptimal"]
 
+HESSIAN_BLOCK = 1 << 24  # entries of the observation-pair blocks of a Hessian (128 MB)
+
 
 class AOptimal:
     """A-optimal design objective J(w) = tr C_post(w) - tr C0 over sensor weights w in [0, 1]^n.
@@ -74,6 +76,14 @@ class AOptimal:
         obj._setup(np.asarray(r, dtype=float), np.asarray(chat, dtype=float), sensors, noise_scale, device)
         obj.observations, obj._lq = None, None
         return obj
+
+    def factors(self) -> dict:
+        """The factors of the objective over its design variables: ``AOptimal.from_factors(**J.factors())`` rebuilds
+        it (R already includes the noise scale). For objectives without sensors fixed on."""
+        if self._base is not None:
+            raise ValueError("an objective with sensors fixed on has no plain factors")
+        return {"r": self._r.cpu().numpy(), "chat": (self._half.T @ self._half).cpu().numpy(),
+                "sensors": self._rows.copy()}
 
     def _setup(self, r, chat, sensors, noise_scale, device):
         if noise_scale <= 0:
@@ -224,11 +234,16 @@ class AOptimal:
         pos[subset] = np.arange(subset.size)
         cols = np.flatnonzero(pos[self._rows] >= 0)
         rs = self._r[:, torch.as_tensor(cols, device=self.device)]
-        y = x.T @ rs
-        hr = 2.0 * (rs.T @ torch.cholesky_solve(rs, chol)) * (y.T @ y)  # per observation pair
+        y = x.T @ rs  # S L^-1 R
+        z = torch.cholesky_solve(rs, chol)  # L^-1 R
         loc = torch.as_tensor(pos[self._rows[cols]], dtype=torch.long, device=self.device)
-        t = torch.zeros(subset.size, cols.size, dtype=torch.float64, device=self.device).index_add_(0, loc, hr)
-        h = torch.zeros(subset.size, subset.size, dtype=torch.float64, device=self.device).index_add_(1, loc, t)
+        h = torch.zeros(subset.size, subset.size, dtype=torch.float64, device=self.device)
+        step = max(1, HESSIAN_BLOCK // cols.size)  # observation pairs a block at a time: no m x m matrix
+        for a in range(0, cols.size, step):
+            b = slice(a, a + step)
+            hr = 2.0 * (rs[:, b].T @ z) * (y[:, b].T @ y)  # per observation pair
+            t = torch.zeros(hr.shape[0], subset.size, dtype=torch.float64, device=self.device).index_add_(1, loc, hr)
+            h.index_add_(0, loc[b], t)
         h = h.cpu().numpy()
         return 0.5 * (h + h.T)
 

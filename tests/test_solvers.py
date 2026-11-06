@@ -1,15 +1,18 @@
-"""Solvers on the capped simplex: projection, continuation subproblems, Newton and Ipopt."""
+"""Solvers on the capped simplex: projection, continuation subproblems, Newton and CasADi's solvers."""
 
 import importlib.util
+import itertools
 
 import numpy as np
 import pytest
 
 from reddomoed import p_continuation, solve_relaxed
 from reddomoed.binary import power_problem
-from reddomoed.solvers import project
+from reddomoed.relaxed import relaxed_problem
+from reddomoed.solvers import minimize, project
 
-HAVE_IPOPT = importlib.util.find_spec("casadi") is not None
+HAVE_CASADI = importlib.util.find_spec("casadi") is not None
+needs_casadi = pytest.mark.skipif(not HAVE_CASADI, reason="CasADi not installed")
 
 
 @pytest.mark.parametrize("c", [0.5, 3.0, 7.9, 20.0])
@@ -47,7 +50,7 @@ def test_power_problem_derivatives(small_objective):
     np.testing.assert_allclose(hess, fdh, rtol=1e-4, atol=1e-8 * np.abs(hess).max())
 
 
-@pytest.mark.skipif(not HAVE_IPOPT, reason="CasADi (Ipopt) not installed")
+@needs_casadi
 @pytest.mark.parametrize("k", [2, 5])
 def test_ipopt_and_newton_agree(small_objective, k):
     a = solve_relaxed(small_objective, k, method="newton")
@@ -59,8 +62,32 @@ def test_ipopt_and_newton_agree(small_objective, k):
     np.testing.assert_allclose(b.weights, a.weights, atol=1e-6)
 
 
-@pytest.mark.skipif(not HAVE_IPOPT, reason="CasADi (Ipopt) not installed")
+@needs_casadi
 def test_continuation_with_ipopt(small_objective):
     des = p_continuation(small_objective, 4, method="ipopt")
     assert des.sensors.size == 4 and des.success
     assert des.value == pytest.approx(small_objective.design_value(des.sensors), rel=1e-12)
+
+
+@needs_casadi
+@pytest.mark.parametrize("qpsol", ["qrqp", "highs"])
+def test_sqp_solves_the_relaxed_problem_exactly(small_objective, qpsol):
+    a = solve_relaxed(small_objective, 5, method="newton")
+    b = solve_relaxed(small_objective, 5, method="sqpmethod", qpsol=qpsol, polish=False)  # active set: no polish
+    assert b.optimal and b.value == pytest.approx(a.value, rel=1e-12)
+    assert b.solution.status == "Solve_Succeeded" and b.solution.counts["hessians"] > 0
+
+
+@needs_casadi
+def test_bonmin_finds_the_best_binary_design(small_objective):
+    obj, k = small_objective, 3
+    best = min(obj.design_value(c) for c in itertools.combinations(range(obj.n), k))
+    sol = minimize(relaxed_problem(obj, k), np.full(obj.n, k / obj.n), method="bonmin", discrete=True)
+    assert set(np.unique(sol.x)) <= {0.0, 1.0} and sol.x.sum() == k
+    assert obj.value(sol.x) == pytest.approx(best, rel=1e-10)
+
+
+@needs_casadi
+def test_unknown_casadi_plugin(small_objective):
+    with pytest.raises(ValueError, match="cannot load"):
+        solve_relaxed(small_objective, 2, method="no_such_solver")

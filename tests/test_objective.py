@@ -51,6 +51,15 @@ def test_gradient_hessian_and_hessp(small_objective):
     np.testing.assert_allclose(obj.hessian(w, sub), hess[np.ix_(sub, sub)], rtol=1e-12)
 
 
+def test_hessian_in_blocks(small_objective, monkeypatch):
+    import reddomoed.objective
+
+    w = np.random.default_rng(5).uniform(0.1, 0.9, small_objective.n)
+    whole = small_objective.hessian(w)
+    monkeypatch.setattr(reddomoed.objective, "HESSIAN_BLOCK", 50)  # blocks of one or two observations
+    np.testing.assert_allclose(small_objective.hessian(w), whole, rtol=1e-12, atol=1e-15 * np.abs(whole).max())
+
+
 def test_restriction_keeps_full_problem_values(small_objective):
     obj = small_objective
     rng = np.random.default_rng(4)
@@ -115,3 +124,9 @@ def test_from_factors(small_objective):
     np.testing.assert_allclose(raw.gradient(w), obj.gradient(w), rtol=1e-12)
     with pytest.raises(ValueError):
         raw.prior_trace()
+    red = obj.restrict(off=[2, 5])
+    again = AOptimal.from_factors(**red.factors())
+    wl = np.random.default_rng(9).uniform(0, 1, red.n)
+    assert again.value(wl) == pytest.approx(red.value(wl), rel=1e-12)
+    with pytest.raises(ValueError):
+        obj.restrict(on=[0]).factors()

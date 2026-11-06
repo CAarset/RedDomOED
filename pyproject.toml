@@ -18,11 +18,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# CPU-only torch wheels (ngsrng depends on torch); without this extra, torch comes from PyPI
+# Which torch (ngsrng's tensor backend). Default: PyPI's build (with CUDA on Linux). cpu: CPU-only wheels. cuda: also
+# ngsrng's cuDSS sparse direct solver on NVIDIA GPUs. rocm: ngsrng's AMG-preconditioned CG, its GPU solver without
+# cuDSS; install PyTorch's ROCm build into the environment yourself (see the README: its wheel index cannot be locked).
 cpu = ["torch>=2.6"]
+cuda = ["ngsrng[gpu]"]
+rocm = ["ngsrng[amg]"]
 plot = ["matplotlib>=3.9"]
-# Ipopt (interior point) as an alternative solver, through CasADi's bundled build
-ipopt = ["casadi>=3.7"]
+# CasADi's solvers (Ipopt, SQP methods with active-set QP solvers, Bonmin) as alternatives to the Newton solver
+casadi = ["casadi>=3.7"]
 
 [project.urls]
 Paper = "https://doi.org/10.1088/1361-6420/add9bf"
@@ -30,6 +34,8 @@ Repository = "https://github.com/CAarset/RedDomOED"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.8", "casadi>=3.7"]
+# benchmarks/solvers.py: the convex (SOCP) formulation of the relaxed problem
+bench = ["cvxpy>=1.7"]
 
 [tool.uv.sources]
 ngsrng = { git = "https://github.com/CAarset/ngsrng", rev = "133506693569b5c83c5236900d501107e321a2f6" }
@@ -39,6 +45,9 @@ torch = [{ index = "pytorch-cpu", extra = "cpu" }]
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+[tool.uv]
+conflicts = [[{ extra = "cpu" }, { extra = "cuda" }, { extra = "rocm" }]]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/reddomoed"]

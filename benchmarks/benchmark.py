@@ -1,12 +1,17 @@
 """Performance benchmark of the design pipeline on the Helmholtz source problem.
 
 Times every stage (mesh, observation matrix, prior, factorisation, objective set-up, objective evaluations, relaxed
-solve, p-continuation, greedy, random search) over a grid of problem sizes, on the CPU or a CUDA GPU (ngsrng runs
-the prior and the factorisation there, and the design linear algebra follows the prior's device). Meant for capable
-machines; every configuration runs in a fresh process, so one that runs out of memory does not stop the others.
+solve, p-continuation, greedy, random search) over a grid of problem sizes, on the CPU or a GPU (ngsrng runs the
+prior and the factorisation there, and the design linear algebra follows the prior's device; ``--device cuda`` is
+also the device name of an AMD GPU under PyTorch's ROCm build). Meant for capable machines; every configuration
+runs in a fresh process, so one that runs out of memory does not stop the others.
 
+    uv sync --extra cuda          # NVIDIA: CUDA torch and ngsrng's cuDSS solver (AMD: --extra rocm)
     uv run python benchmarks/benchmark.py --device cuda --maxh 0.03 0.02 --order 1 2 --sensors 300 1000 \
         --rank exact 500 --out benchmark.json
+
+``--method`` picks the design solver (default: the built-in Newton method; "ipopt" for CasADi's Ipopt);
+``benchmarks/solvers.py`` compares the solvers in detail.
 
 Results (one record per configuration: sizes, timings in seconds, peak memory, versions, hardware) are appended to
 the JSON file; ``--table`` prints a summary of an existing file.
@@ -77,11 +82,11 @@ def run_one(cfg: dict) -> dict:
     timed("hessp", lambda: obj.hessp(next(it), v), repeat=min(cfg["evals"], 10))
     timed("hessian_32", lambda: obj.hessian(ws[0], np.arange(min(32, obj.n))))
     k = min(cfg["budget"], obj.n - 1)
-    rel = timed("relaxed", lambda: oed.solve_relaxed(obj, k))
+    rel = timed("relaxed", lambda: oed.solve_relaxed(obj, k, method=cfg["method"]))
     rec["relaxed"] = {"certified": bool(rel.optimal), "iterations": rel.solution.iterations,
                       "oracle_calls": rel.solution.counts, "dominant": int(rel.certificate.dominant.size),
                       "free": int(rel.certificate.free.size)}
-    des = timed("p_continuation", lambda: oed.p_continuation(obj, k, rel))
+    des = timed("p_continuation", lambda: oed.p_continuation(obj, k, rel, method=cfg["method"]))
     rec["binary"] = {"success": bool(des.success), "passes": des.passes, "gap": float(des.gap)}
     timed("greedy", lambda: oed.greedy(obj, k))
     timed("random_search_100", lambda: oed.random_search(obj, k, trials=100, seed=0))
@@ -95,7 +100,8 @@ def run_one(cfg: dict) -> dict:
     rec["versions"] = {"ngsrng": getattr(ngsrng, "__version__", "?"), "ngsolve": ngsolve.__version__,
                        "torch": torch.__version__, "numpy": np.__version__, "python": platform.python_version()}
     rec["hardware"] = {"cpu": platform.processor() or platform.machine(), "cpus": os.cpu_count(),
-                       "gpu": torch.cuda.get_device_name(0) if cuda else None}
+                       "gpu": torch.cuda.get_device_name(0) if cuda else None, "cuda": torch.version.cuda,
+                       "hip": getattr(torch.version, "hip", None)}
     return rec
 
 
@@ -126,6 +132,7 @@ def main():
     ap.add_argument("--refine-source", type=int, default=1)
     ap.add_argument("--budget", type=int, default=24)
     ap.add_argument("--evals", type=int, default=20)
+    ap.add_argument("--method", default="newton", help="design solver: newton, or ipopt (CasADi)")
     ap.add_argument("--out", default="benchmark.json")
     ap.add_argument("--table", action="store_true", help="print a summary of --out and exit")
     ap.add_argument("--worker", help=argparse.SUPPRESS)
@@ -140,7 +147,8 @@ def main():
                                                                  args.rank):
         cfg = {"device": device, "maxh": maxh, "order": order, "sensors": sensors, "rank": rank,
                "power_iterations": args.power_iterations, "wavenumbers": args.wavenumbers,
-               "refine_source": args.refine_source, "budget": args.budget, "evals": args.evals}
+               "refine_source": args.refine_source, "budget": args.budget, "evals": args.evals,
+               "method": args.method}
         print("running", cfg, flush=True)
         proc = subprocess.run([sys.executable, __file__, "--worker", json.dumps(cfg)], capture_output=True, text=True)
         try:

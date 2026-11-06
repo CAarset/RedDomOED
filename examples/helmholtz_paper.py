@@ -3,7 +3,7 @@
     uv run python examples/helmholtz_paper.py --out results/paper            # P2, as in the paper (hours on a laptop)
     uv run python examples/helmholtz_paper.py --order 1 --budgets 1 6 24     # quicker
     uv run python examples/helmholtz_paper.py --device cuda --rank 600       # prior and design algebra on a GPU
-    uv run python examples/helmholtz_paper.py --method ipopt                 # Ipopt instead of the Newton solver
+    uv run python examples/helmholtz_paper.py --method ipopt                 # Ipopt (CasADi) instead of Newton
 
 The noise is uncorrelated with variance 0.01^2 times the mean field energy per parameter dof, (1/n) sum_j E|u_j|^2
 over the whole domain and all wave numbers (``--noise data``: relative to the mean prior variance of the data
@@ -60,7 +60,9 @@ def main():
     ap.add_argument("--power-iterations", type=int, default=2)
     ap.add_argument("--rtol", type=float, default=1e-10, help="drop factorisation directions below rtol * largest")
     ap.add_argument("--device", default="cpu")
-    ap.add_argument("--method", default="newton", choices=["newton", "ipopt"], help="design solver")
+    ap.add_argument("--method", default="newton", help="design solver: newton, or ipopt (CasADi)")
+    ap.add_argument("--save-factors", action="store_true",
+                    help="save the objective's factors to <out>/factors.npz (for benchmarks/solvers.py --factors)")
     ap.add_argument("--observations", help="cached observation matrix (.npy, as saved by an earlier run) to reuse")
     ap.add_argument("--budgets", nargs="+", default=["1-36"], help="e.g. 1-36, or 1 6 24")
     ap.add_argument("--random-trials", type=int, default=1000)
@@ -105,6 +107,8 @@ def main():
     J = oed.AOptimal(obs, model.sensor_of_row(len(sensors)), noise_scale=sigma2, rtol=args.rtol)
     trace0 = J.prior_trace()
     t = stage("objective", t)
+    if args.save_factors:
+        np.savez(out / "factors.npz", **J.factors())
     ones = np.ones(J.n)
     log["setup"] = {"parameter_ndof": model.parameter_space.ndof, "state_ndof": model.state_space.ndof,
                     "sensors": len(sensors), "observations": int(g.shape[0]), "rank": J.rank, "sigma2": sigma2,
