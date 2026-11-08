@@ -19,25 +19,13 @@ dependencies = [
 
 [project.optional-dependencies]
 # Accelerator, exactly one per environment: `uv sync --extra cpu | cuda | rocm` (`python -m ngsrng.tuning show` says
-# which fits the machine; plain `uv sync` installs PyPI's torch, the CUDA build on Linux). Each extra pins torch to
-# PyTorch's build for it (sources below) and adds ngsrng's solver stack for that device: cuDSS on NVIDIA GPUs,
-# AMG-preconditioned CG on AMD GPUs. The block mirrors ngsrng's reference uv block (its pyproject.toml); ngsrng's own
-# cpu / cuda / rocm extras cannot be used yet: the torch sources in its pyproject would clash with these.
-cpu = ["torch>=2.6"]
-cuda = ["torch>=2.6", "ngsrng[gpu]"]
-# PyTorch's ROCm build depends on AMD's ROCm SDK packages, published next to it rather than on PyPI; uv takes a
-# package from a named index only if it is a direct dependency, so they are listed here.
-rocm = [
-    "torch>=2.6",
-    "ngsrng[amg]",
-    "triton-rocm", "rocm[device-all,libraries]", "rocm-sdk-core", "rocm-sdk-libraries", "rocm-sdk-device-gfx908",
-    "rocm-sdk-device-gfx90a", "rocm-sdk-device-gfx942", "rocm-sdk-device-gfx950", "rocm-sdk-device-gfx1010",
-    "rocm-sdk-device-gfx1011", "rocm-sdk-device-gfx1012", "rocm-sdk-device-gfx1030", "rocm-sdk-device-gfx1031",
-    "rocm-sdk-device-gfx1032", "rocm-sdk-device-gfx1033", "rocm-sdk-device-gfx1034", "rocm-sdk-device-gfx1035",
-    "rocm-sdk-device-gfx1036", "rocm-sdk-device-gfx1100", "rocm-sdk-device-gfx1101", "rocm-sdk-device-gfx1102",
-    "rocm-sdk-device-gfx1103", "rocm-sdk-device-gfx1150", "rocm-sdk-device-gfx1151", "rocm-sdk-device-gfx1152",
-    "rocm-sdk-device-gfx1153", "rocm-sdk-device-gfx1200", "rocm-sdk-device-gfx1201", "rocm-sdk-device-gfx1250",
-]
+# which fits the machine; plain `uv sync` installs PyPI's torch, the CUDA build on Linux). Each extra takes PyTorch's
+# build for its device (torch sources below) and ngsrng's matching extra: its GPU solver (cuDSS on NVIDIA, AMG-
+# preconditioned CG on AMD) and, for ROCm, AMD's SDK packages. The torch sources, the two indexes and the conflicts
+# are copied from ngsrng's env/pyproject.toml, its template for dependent projects.
+cpu = ["torch>=2.6", "ngsrng[cpu]"]
+cuda = ["torch>=2.6", "ngsrng[cuda]"]  # PyPI's torch: the CUDA build on Linux
+rocm = ["torch>=2.6", "ngsrng[rocm]"]
 plot = ["matplotlib>=3.9"]
 # CasADi's solvers (Ipopt, SQP methods with active-set QP solvers, Bonmin) as alternatives to the Newton solver
 casadi = ["casadi>=3.7"]
@@ -54,35 +42,6 @@ bench = ["cvxpy>=1.7"]
 [tool.uv.sources]
 ngsrng = { git = "https://github.com/CAarset/ngsrng", branch = "main" }  # under development: follows main
 torch = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-rocm", extra = "rocm" }]
-triton-rocm = { index = "pytorch-rocm", extra = "rocm" }
-rocm = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-core = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-libraries = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx908 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx90a = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx942 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx950 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1010 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1011 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1012 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1030 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1031 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1032 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1033 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1034 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1035 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1036 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1100 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1101 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1102 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1103 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1150 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1151 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1152 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1153 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1200 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1201 = { index = "pytorch-rocm", extra = "rocm" }
-rocm-sdk-device-gfx1250 = { index = "pytorch-rocm", extra = "rocm" }
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

@@ -1193,7 +1193,7 @@ wheels = [
 [[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?branch=main#b46ef1ec2c1659a975254e107cd70beb28ec42a9" }
+source = { git = "https://github.com/CAarset/ngsrng?branch=main#14e53781969c3fa520d119349522009cb099a53f" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1208,11 +1208,46 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-amg = [
-    { name = "pyamg" },
+cpu = [
+    { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
-gpu = [
+cuda = [
     { name = "nvmath-python", extra = ["cu13"], marker = "extra == 'extra-9-reddomoed-cuda' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" } },
+]
+rocm = [
+    { name = "pyamg" },
+    { name = "rocm", extra = ["device-all", "libraries"], marker = "extra == 'extra-9-reddomoed-rocm' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
+    { name = "rocm-sdk-core" },
+    { name = "rocm-sdk-device-gfx1010" },
+    { name = "rocm-sdk-device-gfx1011" },
+    { name = "rocm-sdk-device-gfx1012" },
+    { name = "rocm-sdk-device-gfx1030" },
+    { name = "rocm-sdk-device-gfx1031" },
+    { name = "rocm-sdk-device-gfx1032" },
+    { name = "rocm-sdk-device-gfx1033" },
+    { name = "rocm-sdk-device-gfx1034" },
+    { name = "rocm-sdk-device-gfx1035" },
+    { name = "rocm-sdk-device-gfx1036" },
+    { name = "rocm-sdk-device-gfx1100" },
+    { name = "rocm-sdk-device-gfx1101" },
+    { name = "rocm-sdk-device-gfx1102" },
+    { name = "rocm-sdk-device-gfx1103" },
+    { name = "rocm-sdk-device-gfx1150" },
+    { name = "rocm-sdk-device-gfx1151" },
+    { name = "rocm-sdk-device-gfx1152" },
+    { name = "rocm-sdk-device-gfx1153" },
+    { name = "rocm-sdk-device-gfx1200" },
+    { name = "rocm-sdk-device-gfx1201" },
+    { name = "rocm-sdk-device-gfx1250" },
+    { name = "rocm-sdk-device-gfx908" },
+    { name = "rocm-sdk-device-gfx90a" },
+    { name = "rocm-sdk-device-gfx942" },
+    { name = "rocm-sdk-device-gfx950" },
+    { name = "rocm-sdk-libraries" },
+    { name = "torch", version = "2.15.0+rocm7.14", source = { registry = "https://download.pytorch.org/whl/rocm7.14" } },
+    { name = "triton-rocm" },
 ]
 
 [[package]]
@@ -1971,48 +2006,20 @@ casadi = [
     { name = "casadi" },
 ]
 cpu = [
+    { name = "ngsrng", extra = ["cpu"], marker = "extra == 'extra-9-reddomoed-cpu' or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
     { name = "torch", version = "2.15.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform == 'darwin' and extra == 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
     { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "(sys_platform != 'darwin' and extra == 'extra-9-reddomoed-cpu') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 cuda = [
-    { name = "ngsrng", extra = ["gpu"], marker = "extra == 'extra-9-reddomoed-cuda' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "ngsrng", extra = ["cuda"], marker = "extra == 'extra-9-reddomoed-cuda' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm')" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" } },
 ]
 plot = [
     { name = "matplotlib" },
 ]
 rocm = [
-    { name = "ngsrng", extra = ["amg"], marker = "extra == 'extra-9-reddomoed-rocm' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
-    { name = "rocm", extra = ["device-all", "libraries"], marker = "extra == 'extra-9-reddomoed-rocm' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
-    { name = "rocm-sdk-core" },
-    { name = "rocm-sdk-device-gfx1010" },
-    { name = "rocm-sdk-device-gfx1011" },
-    { name = "rocm-sdk-device-gfx1012" },
-    { name = "rocm-sdk-device-gfx1030" },
-    { name = "rocm-sdk-device-gfx1031" },
-    { name = "rocm-sdk-device-gfx1032" },
-    { name = "rocm-sdk-device-gfx1033" },
-    { name = "rocm-sdk-device-gfx1034" },
-    { name = "rocm-sdk-device-gfx1035" },
-    { name = "rocm-sdk-device-gfx1036" },
-    { name = "rocm-sdk-device-gfx1100" },
-    { name = "rocm-sdk-device-gfx1101" },
-    { name = "rocm-sdk-device-gfx1102" },
-    { name = "rocm-sdk-device-gfx1103" },
-    { name = "rocm-sdk-device-gfx1150" },
-    { name = "rocm-sdk-device-gfx1151" },
-    { name = "rocm-sdk-device-gfx1152" },
-    { name = "rocm-sdk-device-gfx1153" },
-    { name = "rocm-sdk-device-gfx1200" },
-    { name = "rocm-sdk-device-gfx1201" },
-    { name = "rocm-sdk-device-gfx1250" },
-    { name = "rocm-sdk-device-gfx908" },
-    { name = "rocm-sdk-device-gfx90a" },
-    { name = "rocm-sdk-device-gfx942" },
-    { name = "rocm-sdk-device-gfx950" },
-    { name = "rocm-sdk-libraries" },
+    { name = "ngsrng", extra = ["rocm"], marker = "extra == 'extra-9-reddomoed-rocm' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
     { name = "torch", version = "2.15.0+rocm7.14", source = { registry = "https://download.pytorch.org/whl/rocm7.14" } },
-    { name = "triton-rocm" },
 ]
 
 [package.dev-dependencies]
@@ -2031,42 +2038,14 @@ requires-dist = [
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "ngsolve", specifier = ">=6.2.2608" },
     { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?branch=main" },
-    { name = "ngsrng", extras = ["amg"], marker = "extra == 'rocm'", git = "https://github.com/CAarset/ngsrng?branch=main" },
-    { name = "ngsrng", extras = ["gpu"], marker = "extra == 'cuda'", git = "https://github.com/CAarset/ngsrng?branch=main" },
+    { name = "ngsrng", extras = ["cpu"], marker = "extra == 'cpu'", git = "https://github.com/CAarset/ngsrng?branch=main" },
+    { name = "ngsrng", extras = ["cuda"], marker = "extra == 'cuda'", git = "https://github.com/CAarset/ngsrng?branch=main" },
+    { name = "ngsrng", extras = ["rocm"], marker = "extra == 'rocm'", git = "https://github.com/CAarset/ngsrng?branch=main" },
     { name = "numpy", specifier = ">=2.0" },
-    { name = "rocm", extras = ["device-all", "libraries"], marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-core", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1010", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1011", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1012", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1030", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1031", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1032", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1033", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1034", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1035", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1036", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1100", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1101", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1102", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1103", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1150", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1151", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1152", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1153", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1200", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1201", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx1250", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx908", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx90a", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx942", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-device-gfx950", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "rocm-sdk-libraries", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
     { name = "scipy", specifier = ">=1.14" },
     { name = "torch", marker = "extra == 'cpu'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/cpu", conflict = { package = "reddomoed", extra = "cpu" } },
     { name = "torch", marker = "extra == 'cuda'", specifier = ">=2.6" },
     { name = "torch", marker = "extra == 'rocm'", specifier = ">=2.6", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
-    { name = "triton-rocm", marker = "extra == 'rocm'", index = "https://download.pytorch.org/whl/rocm7.14", conflict = { package = "reddomoed", extra = "rocm" } },
 ]
 provides-extras = ["cpu", "cuda", "rocm", "plot", "casadi"]
 
