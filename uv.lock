@@ -1193,7 +1193,7 @@ wheels = [
 [[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?branch=main#9704bf3da843500a59f2cba2f9f301d02aa61ae2" }
+source = { git = "https://github.com/CAarset/ngsrng?branch=main#b46ef1ec2c1659a975254e107cd70beb28ec42a9" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },

@@ -117,7 +117,8 @@ uv run pytest           # under a minute
 
 Choose exactly one accelerator extra. Each installs PyTorch's build for that device and ngsrng's solver stack for it
 (cuDSS on NVIDIA, AMG-preconditioned CG on AMD); plain `uv sync` installs PyPI's torch, the CUDA build on Linux. Under
-ROCm, torch still names the GPU `device="cuda"`.
+ROCm, torch still names the GPU `device="cuda"`. `uv run python -m ngsrng.tuning show` says which extra fits the
+machine and whether the installed torch matches it.
 
 ngsrng is installed from the `main` branch of its GitHub repository (that repository must be readable with your git
 credentials); `uv lock --upgrade-package ngsrng` moves the lock to its latest commit. Requires Python >= 3.11 and NGSolve >= 6.2.2608.

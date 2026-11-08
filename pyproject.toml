@@ -18,9 +18,11 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Accelerator: one command per machine, `uv sync --extra cpu | cuda | rocm` (exactly one; plain `uv sync` installs
-# PyPI's torch, which is the CUDA build on Linux). Each extra pins torch to PyTorch's build for it (sources below) and
-# adds ngsrng's solver stack for that device: cuDSS on NVIDIA GPUs, AMG-preconditioned CG on AMD GPUs.
+# Accelerator, exactly one per environment: `uv sync --extra cpu | cuda | rocm` (`python -m ngsrng.tuning show` says
+# which fits the machine; plain `uv sync` installs PyPI's torch, the CUDA build on Linux). Each extra pins torch to
+# PyTorch's build for it (sources below) and adds ngsrng's solver stack for that device: cuDSS on NVIDIA GPUs,
+# AMG-preconditioned CG on AMD GPUs. The block mirrors ngsrng's reference uv block (its pyproject.toml); ngsrng's own
+# cpu / cuda / rocm extras cannot be used yet: the torch sources in its pyproject would clash with these.
 cpu = ["torch>=2.6"]
 cuda = ["torch>=2.6", "ngsrng[gpu]"]
 # PyTorch's ROCm build depends on AMD's ROCm SDK packages, published next to it rather than on PyPI; uv takes a
