@@ -130,3 +130,13 @@ def test_from_factors(small_objective):
     assert again.value(wl) == pytest.approx(red.value(wl), rel=1e-12)
     with pytest.raises(ValueError):
         obj.restrict(on=[0]).factors()
+
+
+def test_from_factors_is_basis_free(small_objective):
+    """Factors in any orthonormal basis (Q -> Q U) give the same objective: from_factors rotates to the SVD basis."""
+    f = small_objective.factors()
+    u, _ = np.linalg.qr(np.random.default_rng(3).standard_normal((f["r"].shape[0],) * 2))
+    turned = AOptimal.from_factors(u @ f["r"], u @ f["chat"] @ u.T, f["sensors"])
+    w = np.random.default_rng(4).uniform(0, 1, small_objective.n)
+    assert turned.value(w) == pytest.approx(small_objective.value(w), rel=1e-13)
+    np.testing.assert_allclose(turned.gradient(w), small_objective.gradient(w), rtol=1e-11)

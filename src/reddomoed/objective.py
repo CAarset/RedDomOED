@@ -86,9 +86,18 @@ class AOptimal:
 
         For factorisations made elsewhere, and for synthetic problems. Without the ngsrng observations there are no
         posteriors, variance maps or prior trace; everything else works.
+
+        The factors are first rotated to the SVD basis of R (R -> U^T R = diag(s) V^T, C_hat -> U^T C_hat U, i.e.
+        Q -> Q U), which leaves J and all its derivatives unchanged. It is the basis ngsrng's factorisation already
+        uses: there the rows of R are orthogonal with decreasing norms, which keeps the Cholesky factorisation of
+        I + R W R^T accurate to round-off; in a general basis (e.g. a triangular R of a QR) the derivatives lose up to
+        four digits on ill-conditioned problems.
         """
+        r, chat = np.asarray(r, dtype=float), np.asarray(chat, dtype=float)
+        u, s, vt = np.linalg.svd(r, full_matrices=False)
+        r, chat = s[:, None] * vt, u.T @ chat @ u
         obj = cls.__new__(cls)
-        obj._setup(np.asarray(r, dtype=float), np.asarray(chat, dtype=float), sensors, noise_scale, device, gram)
+        obj._setup(r, chat, sensors, noise_scale, device, gram)
         obj.observations = None
         return obj
 
