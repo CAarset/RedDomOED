@@ -404,6 +404,35 @@ class AOptimal:
         small = torch.eye(cols.size, dtype=torch.float64, device=self.device) + rs.T @ rs
         return -float((y * torch.cholesky_solve(y, torch.linalg.cholesky(small))).sum())
 
+    def gains(self, chosen=()) -> np.ndarray:
+        """Decrease of J when each local sensor is added to the binary design ``chosen``: J(S) - J(S + {j}).
+
+        With L = L_w for the indicator of S and R_j the observation block of sensor j, the Woodbury identity gives
+        gain_j = tr((I + R_j^T L^-1 R_j)^-1 (S L^-1 R_j)^T (S L^-1 R_j)) (S^T S = C_hat): one Cholesky factorisation
+        and two products with R for all sensors, then a small q x q solve per sensor with q observations (batched
+        over sensors with the same q). Entries of sensors in ``chosen`` are 0.
+        """
+        chosen = np.unique(np.asarray(chosen, dtype=np.intp).ravel())
+        c = self._factor(self.indicator(chosen))
+        z = torch.cholesky_solve(self._r, c["chol"])  # L^-1 R
+        y = c["x"].T @ self._r  # S L^-1 R
+        out = np.zeros(self.n)
+        available = np.ones(self.n, dtype=bool)
+        available[chosen] = False
+        order = np.argsort(self._rows, kind="stable")
+        blocks = np.split(order, np.cumsum(np.bincount(self._rows, minlength=self.n))[:-1])  # columns per sensor
+        by_size = {}
+        for j in np.flatnonzero(available):
+            by_size.setdefault(blocks[j].size, []).append(j)
+        for q, idx in by_size.items():
+            cols = torch.as_tensor(np.array([blocks[j] for j in idx]).T, device=self.device)  # (q, sensors)
+            rq, zq, yq = self._r[:, cols], z[:, cols], y[:, cols]  # (l, q, sensors)
+            p = torch.einsum("lac,lbc->cab", rq, zq)  # R_j^T L^-1 R_j
+            cq = torch.einsum("lac,lbc->cab", yq, yq)  # (S L^-1 R_j)^T (S L^-1 R_j)
+            eye = torch.eye(q, dtype=torch.float64, device=self.device)
+            out[idx] = torch.linalg.solve(p + eye, cq).diagonal(dim1=1, dim2=2).sum(-1).cpu().numpy()
+        return out
+
     # --------------------------------------------------------------------------------------- traces and posterior
     def prior_trace(self) -> float:
         """tr C0 (L2 trace), exact: one-off cost of one covariance application per free dof (cached by ngsrng)."""

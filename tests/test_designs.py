@@ -78,6 +78,17 @@ def test_greedy_matches_brute_force_steps(small_objective):
     np.testing.assert_allclose(warm.values, res.values[2:], rtol=1e-10)
 
 
+def test_gains_match_design_values(small_objective):
+    """gains(S)_j = J(S) - J(S + {j}), also with sensors fixed on (a base matrix) and fewer local sensors."""
+    for obj, chosen in ((small_objective, []), (small_objective, [3, 7]), (small_objective.restrict(on=[1], off=[4]),
+                                                                          [0, 5])):
+        g = obj.gains(chosen)
+        base = obj.design_value(chosen)
+        expected = [0.0 if j in chosen else base - obj.design_value(chosen + [j]) for j in range(obj.n)]
+        np.testing.assert_allclose(g, expected, rtol=1e-10, atol=1e-14 * abs(base))
+        assert np.all(np.delete(g, chosen) > 0)
+
+
 def test_random_search(small_objective):
     obj = small_objective
     ex = random_search(obj, 2, trials=1000)
