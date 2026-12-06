@@ -16,6 +16,21 @@ any CasADi ``nlpsol`` plugin (``pip install reddomoed[casadi]``)
     only practical for few sensors). These run on the CPU; the objective still evaluates on its own device.
 
 All assume a decreasing objective, so that the budget is used up at a solution (Assumption 2 of the paper).
+
+References for ``"newton"``
+    [BT09]  A. Beck, M. Teboulle, A fast iterative shrinkage-thresholding algorithm for linear inverse problems,
+            SIAM J. Imaging Sci. 2 (2009) 183-202 (FISTA, with backtracking).
+    [OC15]  B. O'Donoghue, E. Candes, Adaptive restart for accelerated gradient schemes, Found. Comput. Math. 15
+            (2015) 715-732 (function-value restart).
+    [WL15]  W. Wang, C. Lu, Projection onto the capped simplex, arXiv:1503.01002 (2015) (projection by a shift).
+    [MT91]  J. J. More, G. Toraldo, On the solution of large quadratic programming problems with bound constraints,
+            SIAM J. Optim. 1 (1991) 93-113 (projected gradient to identify the active face, then Newton on it).
+    [Ber82] D. P. Bertsekas, Projected Newton methods for optimization problems with simple constraints, SIAM J.
+            Control Optim. 20 (1982) 221-246.
+    [GMW81] P. E. Gill, W. Murray, M. H. Wright, Practical Optimization, Academic Press (1981), Sect. 5.2
+            (active-set methods for linearly constrained problems).
+    [NW06]  J. Nocedal, S. J. Wright, Numerical Optimization, 2nd ed., Springer (2006): Sect. 16.5 (primal
+            active-set method), Sect. 3.4 (Newton's method with Hessian modification), Sect. 3.1 (Armijo condition).
 """
 
 from __future__ import annotations
@@ -63,7 +78,8 @@ class Solution:
 
 
 def project(x, c: float) -> np.ndarray:
-    """Euclidean projection onto {0 <= x <= 1, sum(x) <= c}: clip, or shift uniformly (bisection) if over budget."""
+    """Euclidean projection onto {0 <= x <= 1, sum(x) <= c}: clip, or clip(x - tau) with the shift tau >= 0 found by
+    bisection if over budget (the KKT conditions of the projection; [WL15] find tau by sorting instead)."""
     y = np.clip(x, 0.0, 1.0)
     if y.sum() <= c:
         return y
@@ -96,8 +112,10 @@ def minimize(problem: Problem, x0, method: str = "newton", **options) -> Solutio
 
 
 def _fista(p: Problem, x, maxiter: int = 500, rtol: float = 1e-9):
-    """Accelerated projected gradient with backtracking and function-value restart, stopped when the iterates and
-    the objective settle (to rtol): an approximate solution whose active set the Newton phase completes."""
+    """Accelerated projected gradient with backtracking [BT09] and function-value restart [OC15], stopped when the
+    iterates and the objective settle (to rtol): an approximate solution whose active set the Newton phase completes
+    (the two-phase structure of [MT91]). The step grows by 1.5 after every accepted step (a heuristic: [BT09]'s
+    backtracking only shrinks it)."""
     f, g = p.fg(x)
     step = 1.0 / max(float(np.abs(g).max()), 1e-300)
     y, fy, gy, theta = x, f, g, 1.0
@@ -135,6 +153,15 @@ def _active_set(p: Problem, x, maxsteps: int = 500, gtol: float = 1e-13, bound: 
     once, projected steepest descent is used instead. When the step vanishes, the bound multipliers grad_i + nu are
     checked (>= 0 at 0, <= 0 at 1): the worst violator is released, or the method stops at a KKT point (the global
     minimum if f is convex).
+
+    This is the primal active-set method of [NW06, Sect. 16.5] and [GMW81, Sect. 5.2] applied to a nonlinear
+    objective (Newton steps on the working face, Armijo backtracking [NW06, Sect. 3.1]), with a Hessian modification
+    [NW06, Sect. 3.4] for nonconvex problems. Safeguards that are not from these references (heuristics):
+    stopping after more than three steps without a resolvable decrease (``slow``) or without a step (``stuck``);
+    projected steepest descent when the Newton direction leaves the box at a released variable; releasing a pair
+    of bounds when at most one variable is free; the fixed tolerances. With no free variable, the bound
+    multipliers exist iff max over x_i = 1 of grad_i <= min over x_i = 0 of grad_i; any nu between the two works
+    and the midpoint is tested (exact, not a heuristic).
     """
     c = p.budget
     x = _project_equal(x, c)
@@ -207,7 +234,9 @@ def _active_set(p: Problem, x, maxsteps: int = 500, gtol: float = 1e-13, bound: 
 
 
 def _newton_direction(h, g):
-    """Descent direction on {1^T d = 0}: (H + mu I) d + nu 1 = -g with the smallest mu >= 0 that makes it descend."""
+    """Descent direction on {1^T d = 0}: (H + mu I) d + nu 1 = -g with the smallest mu >= 0 of a fixed ladder that
+    makes it descend (a Hessian modification as in [NW06, Sect. 3.4], which instead takes mu so that the reduced
+    Hessian is positive definite)."""
     n = g.size
     scale = max(float(np.trace(h)) / n, 1e-300)
     ones = np.ones((n, 1))
