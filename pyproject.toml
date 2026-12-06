@@ -26,7 +26,9 @@ dependencies = [
 cpu = ["torch>=2.6", "ngsrng[cpu]"]
 cuda = ["torch>=2.6", "ngsrng[cuda]"]  # PyPI's torch: the CUDA build on Linux
 rocm = ["torch>=2.6", "ngsrng[rocm]"]
-plot = ["matplotlib>=3.9"]
+# ngsplot (NGSolve's Draw as matplotlib images) is the plotting backend; matplotlib for overlays and figures;
+# cmcrameri for the diverging colormap (vik; sequential plots use matplotlib's turbo)
+plot = ["ngsplot", "matplotlib>=3.9", "cmcrameri"]
 # CasADi's solvers (Ipopt, SQP methods with active-set QP solvers, Bonmin) as alternatives to the Newton solver
 casadi = ["casadi>=3.7"]
 
@@ -41,6 +43,7 @@ bench = ["cvxpy>=1.7"]
 
 [tool.uv.sources]
 ngsrng = { git = "https://github.com/CAarset/ngsrng", branch = "main" }  # under development: follows main
+ngsplot = { git = "https://github.com/CAarset/ngsplot", branch = "main" }
 torch = [{ index = "pytorch-cpu", extra = "cpu" }, { index = "pytorch-rocm", extra = "rocm" }]
 
 [[tool.uv.index]]

@@ -242,6 +242,9 @@ def prior(space: ngs.FESpace, alpha: float = PAPER_ALPHA, beta: float = PAPER_BE
     (``device="cuda"``) with ngsrng's choice of solver. Further options go to ``ngsrng.Gaussian``.
     """
     kappa = np.sqrt(beta / alpha)
-    spec = ngsrng.matern(kappa, power=2, scale=1.0 / alpha, robin=robin if robin in (None, "auto") else robin / alpha)
+    # ngsrng's form is (grad u, grad v) + kappa^2 (u, v) + b (u, v)_ds, scaled by 1/alpha: b = rho / alpha, and the
+    # paper's rho = sqrt(alpha beta) / 1.42 gives b = kappa / 1.42
+    b = None if robin is None else kappa / 1.42 if robin == "auto" else robin / alpha
+    spec = ngsrng.matern(kappa, power=2, scale=1.0 / alpha, robin=b)
     options = {"dtype": "float64"} | ({"method": {"solver": "direct"}} if device == "cpu" else {}) | gaussian_options
     return ngsrng.Gaussian(space, spec, seed=seed, device=device, **options)

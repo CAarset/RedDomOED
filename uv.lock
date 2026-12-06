@@ -169,6 +169,21 @@ wheels = [
 ]
 
 [[package]]
+name = "cmcrameri"
+version = "2.0.2"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "packaging" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/17/b8/4c8115867ed7b7e3b5159b6bf84cacfa43d06e8f63fafead814d6d22c34f/cmcrameri-2.0.2.tar.gz", hash = "sha256:7c1c5ec8353bef64fd62b69eec0dd651a38c67016d3603a2ffd9bbcfa044c81b", size = 292127, upload-time = "2026-12-01T14:58:58.226Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/02/77/5b99f4c5c09bf70c5a5b187c99b847843014382c6eca1b1bbe7a174a22ef/cmcrameri-2.0.2-py3-none-any.whl", hash = "sha256:8b066c1292e31e77e9e67e937674f87d90f78f809e0acf8b1402b991f42cbb79", size = 299213, upload-time = "2026-12-01T14:58:56.525Z" },
+]
+
+[[package]]
 name = "colorama"
 version = "0.4.6"
 source = { registry = "https://pypi.org/simple" }
@@ -1191,9 +1206,19 @@ wheels = [
 ]
 
 [[package]]
+name = "ngsplot"
+version = "0.1.0"
+source = { git = "https://github.com/CAarset/ngsplot?branch=main#a3b0d647d705cb18784345b89ad8a02b5d0aefd9" }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+]
+
+[[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?branch=main#14e53781969c3fa520d119349522009cb099a53f" }
+source = { git = "https://github.com/CAarset/ngsrng?branch=main#fd974f1f23c48ab1986361bfe5892a3951304d3c" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
@@ -1214,6 +1239,7 @@ cpu = [
 ]
 cuda = [
     { name = "nvmath-python", extra = ["cu13"], marker = "extra == 'extra-9-reddomoed-cuda' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "pyamg" },
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" } },
 ]
 rocm = [
@@ -1832,10 +1858,10 @@ name = "pyamg"
 version = "5.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
-    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
-    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
-    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-9-reddomoed-cuda') or (python_full_version < '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "numpy", version = "2.5.4", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-9-reddomoed-cuda') or (python_full_version >= '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version < '3.12' and extra == 'extra-9-reddomoed-cuda') or (python_full_version < '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
+    { name = "scipy", version = "1.18.1", source = { registry = "https://pypi.org/simple" }, marker = "(python_full_version >= '3.12' and extra == 'extra-9-reddomoed-cuda') or (python_full_version >= '3.12' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda') or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-rocm') or (extra == 'extra-9-reddomoed-cuda' and extra == 'extra-9-reddomoed-rocm')" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/71/9d/099c69dbde77ea34cc483bba8655847e8fb553a021da68f25bc0f4be45ff/pyamg-5.4.1.tar.gz", hash = "sha256:b5829ce39687655ce68db4415c93ee171056bb4e41e7b798ef4e6e9f9f93beae", size = 4166930, upload-time = "2026-10-30T16:41:34.908Z" }
 wheels = [
@@ -2015,7 +2041,9 @@ cuda = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" } },
 ]
 plot = [
+    { name = "cmcrameri" },
     { name = "matplotlib" },
+    { name = "ngsplot" },
 ]
 rocm = [
     { name = "ngsrng", extra = ["rocm"], marker = "extra == 'extra-9-reddomoed-rocm' or (extra == 'extra-9-reddomoed-cpu' and extra == 'extra-9-reddomoed-cuda')" },
@@ -2035,8 +2063,10 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "casadi", marker = "extra == 'casadi'", specifier = ">=3.7" },
+    { name = "cmcrameri", marker = "extra == 'plot'" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.9" },
     { name = "ngsolve", specifier = ">=6.2.2608" },
+    { name = "ngsplot", marker = "extra == 'plot'", git = "https://github.com/CAarset/ngsplot?branch=main" },
     { name = "ngsrng", git = "https://github.com/CAarset/ngsrng?branch=main" },
     { name = "ngsrng", extras = ["cpu"], marker = "extra == 'cpu'", git = "https://github.com/CAarset/ngsrng?branch=main" },
     { name = "ngsrng", extras = ["cuda"], marker = "extra == 'cuda'", git = "https://github.com/CAarset/ngsrng?branch=main" },

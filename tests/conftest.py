@@ -17,7 +17,7 @@ def small():
     """Matern prior on the unit square (P2) with 12 point sensors, each making 3 observations of its own noise."""
     mesh = ngs.Mesh(ngs.unit_square.GenerateMesh(maxh=0.25))
     fes = ngs.H1(mesh, order=2, dirichlet="left")
-    prior = ngsrng.Gaussian(fes, ngsrng.matern(4.0, scale=30.0, robin="auto"), dtype="float64",
+    prior = ngsrng.Gaussian(fes, ngsrng.matern(4.0, scale=30.0, robin=4.0 / 1.42), dtype="float64",
                             method={"solver": "direct"}, seed=0)
     rng = np.random.default_rng(1)
     n = 12
