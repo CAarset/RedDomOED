@@ -10,6 +10,7 @@ import ngsrng  # noqa: F401, I001  (torch before NGSolve: ngsrng known issue 1)
 from .baselines import GreedyDesign, RandomSearch, greedy, random_search
 from .binary import BinaryDesign, p_continuation
 from .certificate import Certificate, certify
+from .dc import dc_continuation, dc_threshold
 from .dense import DenseAOptimal
 from .objective import AOptimal
 from .relaxed import RelaxedDesign, solve_relaxed
@@ -23,6 +24,8 @@ __all__ = [
     "solve_relaxed",
     "BinaryDesign",
     "p_continuation",
+    "dc_continuation",
+    "dc_threshold",
     "GreedyDesign",
     "greedy",
     "RandomSearch",

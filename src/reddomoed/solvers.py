@@ -5,17 +5,18 @@ p-continuation (x = w^p). Two kinds of methods:
 
 ``"newton"`` (default)
     Accelerated projected gradient (FISTA with backtracking and adaptive restart; exact projection) until the active
-    set settles, then a primal active-set Newton method on the free variables, which converges to machine precision.
-    Only objective, gradient and Hessian blocks of the free variables are needed: with a GPU prior, all heavy linear
-    algebra stays on the device, and the method's own work is O(n) per iteration plus small dense KKT solves.
+    set settles, then a primal active-set Newton method, which converges to machine precision (see
+    :func:`_active_set`). The budget is a constraint of the working set like the bounds, which leaves it when its
+    multiplier turns negative, so objectives that need not use up the budget are covered without a special case.
+    Only objective, gradient and Hessian blocks of the free variables are needed: with
+    a GPU prior, all heavy linear algebra stays on the device, and the method's own work is small dense algebra on
+    the free variables.
 any CasADi ``nlpsol`` plugin (``pip install reddomoed[casadi]``)
     with the problem's gradient and exact dense Hessian as callbacks (or ``hessian="limited-memory"``): ``"ipopt"``
     (primal-dual interior point), ``"sqpmethod"`` (SQP with an active-set QP solver, ``qpsol="qrqp"`` by default;
     also "qpoases", "highs", "daqp", ...; relaxed problem only), and others; ``"bonmin"`` with
     ``discrete=True`` solves the binary problem by branch and bound (exact for the convex relaxed objective, but
     only practical for few sensors). These run on the CPU; the objective still evaluates on its own device.
-
-All assume a decreasing objective, so that the budget is used up at a solution (Assumption 2 of the paper).
 
 References for ``"newton"``
     [BT09]  A. Beck, M. Teboulle, A fast iterative shrinkage-thresholding algorithm for linear inverse problems,
@@ -25,12 +26,19 @@ References for ``"newton"``
     [WL15]  W. Wang, C. Lu, Projection onto the capped simplex, arXiv:1503.01002 (2015) (projection by a shift).
     [MT91]  J. J. More, G. Toraldo, On the solution of large quadratic programming problems with bound constraints,
             SIAM J. Optim. 1 (1991) 93-113 (projected gradient to identify the active face, then Newton on it).
-    [Ber82] D. P. Bertsekas, Projected Newton methods for optimization problems with simple constraints, SIAM J.
-            Control Optim. 20 (1982) 221-246.
+    [Dos97] Z. Dostal, Box constrained quadratic programming with proportioning and projections, SIAM J. Optim. 7
+            (1997) 871-887 (leave a face when the violated multipliers outweigh the free gradient).
     [GMW81] P. E. Gill, W. Murray, M. H. Wright, Practical Optimization, Academic Press (1981), Sect. 5.2
             (active-set methods for linearly constrained problems).
     [NW06]  J. Nocedal, S. J. Wright, Numerical Optimization, 2nd ed., Springer (2006): Sect. 16.5 (primal
-            active-set method), Sect. 3.4 (Newton's method with Hessian modification), Sect. 3.1 (Armijo condition).
+            active-set method), Alg. 3.3 (Cholesky with added multiple of the identity), Sect. 3.1 (Armijo
+            condition).
+    [HZ05]  W. W. Hager, H. Zhang, A new conjugate gradient method with guaranteed descent and an efficient line
+            search, SIAM J. Optim. 16 (2005) 170-192 (approximate Armijo condition where f is dominated by rounding).
+    [Ste83] T. Steihaug, The conjugate gradient method and trust regions in large scale optimization, SIAM J.
+            Numer. Anal. 20 (1983) 626-637 (benchmarked against, not used).
+    [LM99]  C.-J. Lin, J. J. More, Newton's method for large bound-constrained optimization problems, SIAM J. Optim.
+            9 (1999) 1100-1127 (TRON; benchmarked against, not used).
 """
 
 from __future__ import annotations
@@ -103,7 +111,7 @@ def minimize(problem: Problem, x0, method: str = "newton", **options) -> Solutio
     if method == "newton":
         x, it1 = _fista(problem, x0, **{k: v for k, v in options.items() if k in ("maxiter", "rtol")})
         x, it2, status = _active_set(problem, x, **{k: v for k, v in options.items()
-                                                    if k in ("maxsteps", "gtol", "bound")})
+                                                    if k in ("maxsteps", "tol", "bound")})
         iterations = {"projected_gradient": it1, "newton": it2}
     else:
         x, iterations, status = _casadi(problem, x0, method, **options)
@@ -143,112 +151,159 @@ def _fista(p: Problem, x, maxiter: int = 500, rtol: float = 1e-9):
     return x, it
 
 
-def _active_set(p: Problem, x, maxsteps: int = 500, gtol: float = 1e-13, bound: float = 1e-10, mtol: float = 1e-12):
-    """Primal active-set Newton method for min f(x), 0 <= x <= 1, sum(x) = c (the budget is active).
+def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, bound: float = 1e-10):
+    """Primal active-set Newton method for min f(x), 0 <= x <= 1, sum(x) <= c.
 
-    Variables within ``bound`` of a bound start on it; variables at a bound form the working set. On the free
-    variables F, the Newton step solves [H_FF 1; 1^T 0] [d; nu] = [-grad_F; 0] (H_FF + mu I with growing mu if it is
-    not a descent direction, e.g. for the nonconvex continuation subproblems); steps are shortened to stay feasible
-    (a blocking variable joins the working set) and backtracked; where the Newton direction would leave the box at
-    once, projected steepest descent is used instead. When the step vanishes, the bound multipliers grad_i + nu are
-    checked (>= 0 at 0, <= 0 at 1): the worst violator is released, or the method stops at a KKT point (the global
-    minimum if f is convex).
+    The working set holds bounds (x_i = 0 or 1) and possibly the budget (sum(x) = c); on the free variables F, steps
+    solve the equality-constrained Newton problem of the face. Variables within ``bound`` of a bound start on it, and
+    the budget starts in the working set if it is active to that tolerance. A step that reaches a constraint (a
+    bound, or the budget if it is not in the working set) adds it, with no special case for degenerate steps of
+    length 0. With no free variable, the budget is linearly dependent on the bounds and leaves the working set.
 
-    This is the primal active-set method of [NW06, Sect. 16.5] and [GMW81, Sect. 5.2] applied to a nonlinear
-    objective (Newton steps on the working face, Armijo backtracking [NW06, Sect. 3.1]), with a Hessian modification
-    [NW06, Sect. 3.4] for nonconvex problems. Safeguards that are not from these references (heuristics):
-    stopping after more than three steps without a resolvable decrease (``slow``) or without a step (``stuck``);
-    projected steepest descent when the Newton direction leaves the box at a released variable; releasing a pair
-    of bounds when at most one variable is free; the fixed tolerances. With no free variable, the bound
-    multipliers exist iff max over x_i = 1 of grad_i <= min over x_i = 0 of grad_i; any nu between the two works
-    and the midpoint is tested (exact, not a heuristic).
+    At each iterate, nu = -mean(grad_F) is the budget multiplier (nu = 0 if the budget is not in the working set),
+    phi = grad_F + nu the residual on the face, and grad_i + nu the multiplier of a bound (>= 0 at 0, <= 0 at 1;
+    nu >= 0 for the budget). The method stops at a KKT point when every residual and multiplier violation is at most
+    ``tol`` max|grad| (invariant under scaling of f); otherwise, if the largest violation exceeds max|phi|, the
+    violated constraint leaves the working set (proportioning [Dos97]), else a Newton step is taken on the face: the
+    reduced Hessian Z^T H_FF Z (Z an orthonormal basis of {1^T d = 0} if the budget is in the working set) is made
+    positive definite by adding tau I [NW06, Alg. 3.3], and the step is backtracked [NW06, Sect. 3.1] from
+    min(1, longest feasible step). Where the change of f is below 1e-6 |f|, function values are dominated by rounding
+    and the Armijo condition is replaced by the approximate Armijo condition of [HZ05] plus a decrease of the
+    residual on the face, both decided by gradients, which stay accurate there.
+
+    This is the primal active-set method of [NW06, Sect. 16.5] and [GMW81, Sect. 5.2] for a nonlinear objective.
+    On the elastic and synthetic benchmarks it needed fewer gradients and Hessians than a trust-region variant with
+    Steihaug's CG [Ste83] and TRON's radius update [LM99], which also stalled above the tolerance where the gradient
+    differences reach rounding.
+
+    The method stops with status "kkt" (a global minimum if f is convex), "stalled" (no step changes x by more than
+    rounding: stationary to working precision but not to ``tol``), or "max_steps" (default 100 + 2n).
     """
-    c = p.budget
-    x = _project_equal(x, c)
+    c = float(p.budget)
+    maxsteps = 100 + 2 * p.n if maxsteps is None else maxsteps
+    x = project(np.asarray(x, dtype=float).copy(), c)
     at0, at1 = x <= bound, x >= 1.0 - bound
     x[at0], x[at1] = 0.0, 1.0
     inner = ~(at0 | at1)
-    if inner.any():
-        x[inner] = _project_equal(x[inner], c - at1.sum())
-    steps, status, stuck, slow = 0, "max_steps", 0, 0
+    budget = bool(c - x.sum() <= bound * max(c, 1.0))
+    if (budget or x.sum() > c) and inner.any():
+        x[inner] = _project_equal(x[inner], min(max(c - at1.sum(), 0.0), inner.sum()))
+    steps, status = 0, "max_steps"
     while steps < maxsteps:
         steps += 1
         free = np.flatnonzero(~(at0 | at1))
-        value, g = p.fg(x)
-        d = np.zeros(0)
-        if free.size > 1:
-            d = _newton_direction(p.h(x, free), g[free])
+        on = budget and free.size > 0  # with no free variable the budget depends on the bounds
+        f, g = p.fg(x)
         gf = g[free]
-        if free.size <= 1 or np.abs(d).max() <= 1e-15 or np.ptp(gf) <= gtol * np.abs(gf).mean() or slow > 3:
-            if free.size:
-                nu = -float(g[free].mean())
-            else:  # binary: a multiplier exists iff max_{x=1} grad <= min_{x=0} grad; test the midpoint
-                nu = -0.5 * (float(g[at0].min(initial=0.0)) + float(g[at1].max(initial=0.0)))
-            m0 = np.where(at0, g + nu, np.inf)
-            m1 = np.where(at1, -(g + nu), np.inf)
-            i0, i1 = int(np.argmin(m0)), int(np.argmin(m1))
-            if min(m0[i0], m1[i1]) >= -mtol * float(np.abs(g).max()):
-                status = "kkt"
-                break
-            if free.size <= 1:  # the budget pins a single free variable: release a pair
-                at0[i0] = at1[i1] = False
-            elif m0[i0] <= m1[i1]:
-                at0[i0] = False
+        nu = -float(gf.mean()) if on else 0.0
+        res = float(np.abs(gf + nu).max(initial=0.0))
+        mult = g + nu
+        viol = np.where(at0, -mult, np.where(at1, mult, -np.inf))
+        i = int(np.argmax(viol))
+        worst = max(float(viol[i]), -nu if on else -np.inf, 0.0)
+        if max(res, worst) <= tol * max(float(np.abs(g).max()), np.finfo(float).tiny):
+            status = "kkt"
+            break
+        if worst > res:  # leave the face through the most violated constraint
+            if on and -nu >= viol[i]:
+                budget = False
+            elif at0[i]:
+                at0[i] = False
             else:
-                at1[i1] = False
+                at1[i] = False
             continue
+        d = _modified_newton(p.h(x, free), gf, on)
         xf = x[free]
-        if (((xf <= 0.0) & (d < 0)) | ((xf >= 1.0) & (d > 0))).any():
-            # the Newton direction leaves the box at a variable just released from a bound (an indefinite Hessian
-            # can do that): projected steepest descent moves it inwards, as its multiplier says
-            d = -(g[free] - g[free].mean())
         with np.errstate(divide="ignore", invalid="ignore"):
             limits = np.where(d > 0, (1.0 - xf) / d, np.where(d < 0, -xf / d, np.inf))
-        block = int(np.argmin(limits))
-        tmax = float(limits[block])
-        t = min(1.0, tmax)
-        slope = float(g[free] @ d)
-        trial = x.copy()
-        while t > 1e-12:
-            trial[free] = np.clip(xf + t * d, 0.0, 1.0)
-            if p.fg(trial)[0] <= value + 1e-4 * t * slope:
-                break
-            t *= 0.5
-        else:
-            if tmax > 1e-12:  # no decrease along a descent direction: stationary to rounding
-                status = "stalled"
-                break
-        stuck = stuck + 1 if t <= 1e-12 else 0
-        slow = slow + 1 if value - p.fg(trial)[0] <= 1e-15 * abs(value) else 0  # stagnation (rounding)
-        if stuck > 3:  # no progress in several steps (cycling between a bound and the interior)
+        j = int(np.argmin(limits))
+        tmax, blocker = float(limits[j]), free[j]
+        if not budget and d.sum() > 0 and (c - x.sum()) / d.sum() < tmax:
+            tmax, blocker = (c - x.sum()) / d.sum(), -1
+        tmax = max(tmax, 0.0)
+        # a degenerate step (tmax = 0) only adds the blocking constraint
+        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(1.0, tmax), on)
+        if t is None:
             status = "stalled"
             break
-        x = trial
-        if t == tmax:  # the blocking variable reached its bound
-            j = free[block]
-            if d[block] > 0:
-                x[j], at1[j] = 1.0, True
+        if t > 0.0:
+            x = x.copy()
+            x[free] = np.clip(xf + t * d, 0.0, 1.0)
+            if on:  # keep sum(x) = c exactly
+                x[free] = np.clip(x[free] + (c - x.sum()) / free.size, 0.0, 1.0)
+        if t == tmax:
+            if blocker < 0:
+                budget = True
+            elif d[j] > 0:
+                x[blocker], at1[blocker] = 1.0, True
             else:
-                x[j], at0[j] = 0.0, True
+                x[blocker], at0[blocker] = 0.0, True
     return x, steps, status
 
 
-def _newton_direction(h, g):
-    """Descent direction on {1^T d = 0}: (H + mu I) d + nu 1 = -g with the smallest mu >= 0 of a fixed ladder that
-    makes it descend (a Hessian modification as in [NW06, Sect. 3.4], which instead takes mu so that the reduced
-    Hessian is positive definite)."""
-    n = g.size
-    scale = max(float(np.trace(h)) / n, 1e-300)
-    ones = np.ones((n, 1))
-    for mu in (1e-14 * scale, *(scale * 10.0 ** e for e in range(-8, 4))):
-        kkt = np.block([[h + mu * np.eye(n), ones], [ones.T, np.zeros((1, 1))]])
+ARMIJO = 1e-4  # sufficient decrease parameter [NW06, Sect. 3.1]
+HZ_EPS = 1e-6  # relative decrease below which function values are replaced by gradients [HZ05]
+
+
+def _resolution(x, d, t) -> bool:
+    """The step t d still changes x (in [0, 1]) by more than rounding."""
+    return t * float(np.abs(d).max(initial=0.0)) > np.finfo(float).eps
+
+
+def _armijo(p, x, free, f, gf, d, t, on):
+    """Backtracking from t (the longest feasible step if below 1, which is then blocked). While the change of f
+    exceeds HZ_EPS |f|: the Armijo condition. Below that, where function values are dominated by rounding [HZ05]:
+    their approximate Armijo condition phi'(t) <= (2 ARMIJO - 1) phi'(0), and, unless the step is blocked, a decrease
+    of the residual on the face (which a Newton step guarantees there and which fails at the rounding floor). None
+    if no step changes x by more than rounding."""
+    slope = float(gf @ d)
+    if not slope < 0.0:
+        return None
+    face = (lambda v: v - v.mean()) if on else (lambda v: v)
+    res = float(np.abs(face(gf)).max())
+    blocked = t < 1.0
+    trial = x.copy()
+    while _resolution(x, d, t):
+        trial[free] = np.clip(x[free] + t * d, 0.0, 1.0)
+        ft, gt = p.fg(trial)
+        if abs(ft - f) > HZ_EPS * abs(f):
+            if ft <= f + ARMIJO * t * slope:
+                return t
+        elif float(gt[free] @ d) <= (2.0 * ARMIJO - 1.0) * slope and (
+                blocked or float(np.abs(face(gt[free])).max()) < res):
+            return t
+        t, blocked = 0.5 * t, False
+    return None
+
+
+def _null_basis(n: int) -> np.ndarray:
+    """Orthonormal basis of {d in R^n : sum(d) = 0}: the Householder reflector mapping 1 to -sqrt(n) e_1, without its
+    first column."""
+    v = np.ones(n)
+    v[0] += np.sqrt(n)
+    return (np.eye(n) - (2.0 / (v @ v)) * np.outer(v, v))[:, 1:]
+
+
+def _modified_newton(h, g, on: bool):
+    """Newton direction on the face: (Z^T H Z + tau I) d_Z = -Z^T g, d = Z d_Z, with the smallest tau of [NW06,
+    Alg. 3.3] for which the Cholesky factorisation exists (beta = sqrt(eps) max|diag|)."""
+    z = _null_basis(g.size) if on else None
+    if z is not None:
+        h, g = z.T @ h @ z, z.T @ g
+    if g.size == 0:
+        return np.zeros(0 if z is None else z.shape[0])
+    diag = np.diag(h)
+    beta = np.sqrt(np.finfo(float).eps) * max(float(np.abs(diag).max()), np.finfo(float).tiny)
+    tau = 0.0 if diag.min() > 0.0 else beta - float(diag.min())
+    eye = np.eye(g.size)
+    while True:
         try:
-            d = np.linalg.solve(kkt, np.concatenate([-g, [0.0]]))[:-1]
+            chol = np.linalg.cholesky(h + tau * eye)
+            break
         except np.linalg.LinAlgError:
-            continue
-        if np.isfinite(d).all() and g @ d < 0 or np.abs(d).max() <= 1e-14:
-            return d
-    return -(g - g.mean())  # projected steepest descent
+            tau = max(2.0 * tau, beta)
+    d = -np.linalg.solve(chol.T, np.linalg.solve(chol, g))
+    return d if z is None else z @ d
 
 
 def _project_equal(x, c):

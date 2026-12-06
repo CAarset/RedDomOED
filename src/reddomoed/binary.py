@@ -43,6 +43,7 @@ class BinaryDesign:
     passes: int = 0
     path: list = field(default_factory=list)  # (p, local weights) along the successful (or last) pass
     remaining: np.ndarray | None = None  # failure only: sensors on or undecided at the end of the last pass
+    steps: int = 0  # subproblems solved (all passes)
 
     @property
     def certified(self) -> bool:
@@ -72,20 +73,21 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
     dom, red, free = cert.dominant, cert.redundant, cert.free
     if cert.binary:  # the relaxed optimum is binary (Theorem 3, strict gap): certified globally optimal
         chosen = np.sort(np.concatenate([dom, free]))
-        return _finish(objective, chosen, k, relaxed, True, 0, [(1.0, relaxed.weights)], gtol, wtol)
+        return _finish(objective, chosen, k, relaxed, True, 0, [(1.0, relaxed.weights)], gtol, wtol, 0)
 
     sub = objective.restrict(on=dom, off=red)  # local sensors of sub = free (in order)
     # the subproblems need not be solved to machine precision (their exponents 1/p amplify rounding)
-    options = ({"gtol": 1e-10} if method == "newton" else {"tol": 1e-10}) | solver_options
+    options = {"tol": 1e-10} | solver_options
     c = k - dom.size
     start = relaxed.weights[free]
-    path = []
+    path, steps = [], 0
     for npass in range(1, passes + 1):
         cur, active, z, p = sub, np.arange(free.size), start.copy(), 1.0
         path = [(1.0, relaxed.weights)]
         while p > p_min and active.size > c:
             p *= 1.0 - delta
             z = minimize(power_problem(cur, p, c), z, method=method, **options).x
+            steps += 1
             w = z ** (1.0 / p)
             gone = switch_off(w, c, vanish)
             if gone.any():
@@ -97,12 +99,12 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
             path.append((p, full))
         if active.size == c:
             chosen = np.sort(np.concatenate([dom, free[active]]))
-            return _finish(objective, chosen, k, relaxed, True, npass, path, gtol, wtol)
+            return _finish(objective, chosen, k, relaxed, True, npass, path, gtol, wtol, steps)
         delta, p_min = delta / 2, p_min / 2
     remaining = np.sort(np.concatenate([dom, free[active]]))
     warnings.warn(f"p-continuation for budget {k}: {remaining.size} sensors still undecided at p = {p:.3g} after "
                   f"{passes} passes; no binary design returned", RuntimeWarning, stacklevel=2)
-    return BinaryDesign(None, np.nan, k, None, relaxed, False, passes, path, remaining)
+    return BinaryDesign(None, np.nan, k, None, relaxed, False, passes, path, remaining, steps)
 
 
 def switch_off(w: np.ndarray, keep: int, vanish: float) -> np.ndarray:
@@ -142,8 +144,8 @@ def power_problem(objective, p: float, budget: float) -> Problem:
     return Problem(objective.n, float(budget), fg, hess, convex=False)
 
 
-def _finish(objective, chosen, k, relaxed, success, passes, path, gtol, wtol):
+def _finish(objective, chosen, k, relaxed, success, passes, path, gtol, wtol, steps):
     w = objective.indicator(chosen)
     cert = certify(objective, w, k, gtol=gtol, wtol=wtol)
     return BinaryDesign(np.asarray(chosen, dtype=np.intp), objective.value(w), k, cert, relaxed, success, passes,
-                        path)
+                        path, None, steps)
