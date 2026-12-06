@@ -218,7 +218,8 @@ def run_one(cfg):
             des = oed.p_continuation(obj, k, start, method=cname, **(copts | (extra if cname == name else {})))
             rec["times"]["p_continuation"] = clock() - t
             rec["binary"] = {"value": des.value, "method": cname, "success": bool(des.success),
-                             "passes": des.passes, "sensors": des.sensors.tolist()}
+                             "passes": des.passes,
+                             "sensors": None if des.sensors is None else des.sensors.tolist()}
     elif "binary" in method:
         ref = oed.solve_relaxed(obj, k)
         x0 = obj.indicator(np.argsort(-ref.weights, kind="stable")[:k])

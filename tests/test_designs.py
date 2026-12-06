@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 from reddomoed import certify, greedy, p_continuation, random_search, solve_relaxed
+from reddomoed.binary import switch_off
 
 
 def random_feasible(rng, n, k, count):
@@ -61,6 +62,21 @@ def test_p_continuation(small_objective, k):
     if k == 7:
         assert des.value == pytest.approx(values[0], rel=1e-12)  # the brute-force optimum
     assert des.path[0][0] == 1.0 and all(p1 > p2 for (p1, _), (p2, _) in zip(des.path, des.path[1:], strict=False))
+
+
+def test_switch_off_keeps_enough_sensors():
+    w = np.array([0.5, 1e-20, 1e-17, 0.9, 1e-16, 1e-30])
+    np.testing.assert_array_equal(switch_off(w, 2, 1e-15), [False, True, True, False, True, True])
+    np.testing.assert_array_equal(switch_off(w, 4, 1e-15), [False, True, False, False, False, True])
+    np.testing.assert_array_equal(switch_off(np.full(4, 1e-20), 2, 1e-15), [False, False, True, True])
+
+
+def test_p_continuation_failure_returns_no_design(small_objective):
+    """No rounding when the continuation stops early: a warning, and the undecided sensors instead of a design."""
+    with pytest.warns(RuntimeWarning, match="no binary design"):
+        des = p_continuation(small_objective, 4, p_min=0.95, passes=1)
+    assert not des.success and des.sensors is None and des.certificate is None and not des.certified
+    assert np.isnan(des.value) and np.isnan(des.gap) and des.remaining.size > 4
 
 
 def test_greedy_matches_brute_force_steps(small_objective):

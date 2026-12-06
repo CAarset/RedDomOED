@@ -134,7 +134,8 @@ def main():
                "certified": bool(relaxed.optimal), "dominant": int(c.dominant.size), "free": int(c.free.size),
                "redundant": int(c.redundant.size), "binary_certified": bool(design.certified),
                "continuation_success": bool(design.success), "passes": design.passes,
-               "design": design.sensors.tolist(), "time_designs": t1 - t0, "time_baselines": time.time() - t1}
+               "design": None if design.sensors is None else design.sensors.tolist(),
+               "time_designs": t1 - t0, "time_baselines": time.time() - t1}
         log["budgets"][k] = rec
         np.save(out / f"relaxed_{k}.npy", relaxed.weights)
         rows.append([k, rec["relaxed"], rec["binary"], rec["random_min"], rec["random_max"], rec["greedy"]])
@@ -145,7 +146,7 @@ def main():
             csv.writer(f).writerows([["targets", "w0", "w", "randommin", "randommax", "greedy"], *rows])
         json.dump(log, open(out / "results.json", "w"), indent=1)
 
-    if args.plot in log["budgets"]:
+    if args.plot in log["budgets"] and log["budgets"][args.plot]["design"] is not None:
         w = J.indicator(log["budgets"][args.plot]["design"])
         plot(mesh, sensors, w, J.variance(w), out / f"design_{args.plot}.png")
     if 24 in log["budgets"]:

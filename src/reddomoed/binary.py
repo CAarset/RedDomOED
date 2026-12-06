@@ -3,14 +3,21 @@
 The budget constraint sum(w^p) <= k with p -> 0 approaches the cardinality constraint |{w > 0}| <= k. In the
 variables z = w^p it is linear again:  min J(z^(1/p))  s.t. 0 <= z <= 1, sum(z) <= k. Starting from the relaxed
 optimum (p = 1), with its dominant sensors fixed on and redundant sensors fixed off (Theorem 3: they are the same in
-every global optimum), p is decreased geometrically. Each subproblem starts from the previous solution z: its
-weights z^(1/p) are then slightly smaller than before, which drives undecided sensors to 0 gradually (on test
-problems this finds better designs than restarting from the previous weights, z = w^p). A sensor whose weight
-vanishes is switched off for good (the gradient in z vanishes there), until exactly k sensors remain.
+every global optimum), p is decreased geometrically, and only the free sensors that are still undecided enter each
+subproblem. Each subproblem starts from the previous solution z (Algorithm 1 restarts from z = w^p instead; on test
+problems both give the same designs in nearly all cases).
+
+A sensor whose weight w = z^(1/p) vanishes is switched off for good: its gradient in z, which carries the factor
+z^(1/p - 1), vanishes as well, so the continuation cannot revive it, while it may still hold budget in z. Switching off
+never leaves fewer free sensors than the remaining budget k - (number of dominant sensors): if more weights vanish in
+one step than there are sensors to spare, those with the smallest weights go first. The continuation therefore ends
+exactly when k sensors remain; if it has not by ``p_min`` in any pass, no design is returned (with a warning) rather
+than a rounding of the weights.
 """
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -19,25 +26,27 @@ from .certificate import Certificate, certify
 from .relaxed import RelaxedDesign, solve_relaxed
 from .solvers import Problem, minimize
 
-__all__ = ["BinaryDesign", "p_continuation", "power_problem"]
+__all__ = ["BinaryDesign", "p_continuation", "power_problem", "switch_off"]
 
 
 @dataclass
 class BinaryDesign:
-    """A design of exactly ``budget`` sensors."""
+    """A design of exactly ``budget`` sensors, or, if ``success`` is False, the state where the continuation stopped:
+    then ``sensors`` and ``certificate`` are None, ``value`` is NaN and ``remaining`` holds the undecided sensors."""
 
-    sensors: np.ndarray  # local sensors of the objective that are on
+    sensors: np.ndarray | None  # local sensors of the objective that are on
     value: float
     budget: int
-    certificate: Certificate  # certified = globally optimal over all designs in [0, 1]^n with this budget
+    certificate: Certificate | None  # certified = globally optimal over all designs in [0, 1]^n with this budget
     relaxed: RelaxedDesign | None = None  # lower bound
-    success: bool = True  # False: the continuation lost sensors in every pass; the design is a rounding
+    success: bool = True
     passes: int = 0
     path: list = field(default_factory=list)  # (p, local weights) along the successful (or last) pass
+    remaining: np.ndarray | None = None  # failure only: sensors on or undecided at the end of the last pass
 
     @property
     def certified(self) -> bool:
-        return self.certificate.optimal
+        return self.certificate is not None and self.certificate.optimal
 
     @property
     def gap(self) -> float:
@@ -50,10 +59,11 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
                    gtol: float = 1e-6, wtol: float = 1e-8, **solver_options) -> BinaryDesign:
     """Binary design with ``budget`` of the local sensors of ``objective`` by p-continuation.
 
-    Each pass multiplies p by (1 - ``delta``) until ``p_min``; a pass that switches off too many sensors (or ends
-    with more than ``budget`` left) is repeated with ``delta`` and ``p_min`` halved, at most ``passes`` times. If
-    every pass fails, the result rounds the last weights (``success=False``). ``method`` and ``solver_options``
-    select the solver of the subproblems (see :func:`reddomoed.solvers.minimize`).
+    Each pass multiplies p by (1 - ``delta``) until ``p_min``, switching off sensors whose weight drops below
+    ``vanish``; a pass that ends with more than ``budget`` sensors is repeated with ``delta`` and ``p_min`` halved, at
+    most ``passes`` times. If every pass fails, a RuntimeWarning is issued and the result has ``success=False`` and no
+    design (see :class:`BinaryDesign`). ``method`` and ``solver_options`` select the solver of the subproblems (see
+    :func:`reddomoed.solvers.minimize`).
     """
     k = int(budget)
     if relaxed is None:
@@ -69,16 +79,15 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
     options = ({"gtol": 1e-10} if method == "newton" else {"tol": 1e-10}) | solver_options
     c = k - dom.size
     start = relaxed.weights[free]
-    path, w_last = [], relaxed.weights
+    path = []
     for npass in range(1, passes + 1):
         cur, active, z, p = sub, np.arange(free.size), start.copy(), 1.0
         path = [(1.0, relaxed.weights)]
-        outcome = None
-        while p > p_min:
+        while p > p_min and active.size > c:
             p *= 1.0 - delta
             z = minimize(power_problem(cur, p, c), z, method=method, **options).x
             w = z ** (1.0 / p)
-            gone = w < vanish
+            gone = switch_off(w, c, vanish)
             if gone.any():
                 cur = cur.restrict(off=np.flatnonzero(gone))
                 active, w, z = active[~gone], w[~gone], z[~gone]
@@ -86,16 +95,27 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
             full[dom] = 1.0
             full[free[active]] = w
             path.append((p, full))
-            if active.size <= c:
-                outcome = "binary" if active.size == c else "lost"
-                break
-        w_last = path[-1][1]
-        if outcome == "binary":
+        if active.size == c:
             chosen = np.sort(np.concatenate([dom, free[active]]))
             return _finish(objective, chosen, k, relaxed, True, npass, path, gtol, wtol)
         delta, p_min = delta / 2, p_min / 2
-    chosen = np.sort(np.argsort(-w_last, kind="stable")[:k])
-    return _finish(objective, chosen, k, relaxed, False, passes, path, gtol, wtol)
+    remaining = np.sort(np.concatenate([dom, free[active]]))
+    warnings.warn(f"p-continuation for budget {k}: {remaining.size} sensors still undecided at p = {p:.3g} after "
+                  f"{passes} passes; no binary design returned", RuntimeWarning, stacklevel=2)
+    return BinaryDesign(None, np.nan, k, None, relaxed, False, passes, path, remaining)
+
+
+def switch_off(w: np.ndarray, keep: int, vanish: float) -> np.ndarray:
+    """Mask of the weights below ``vanish`` to switch off, leaving at least ``keep`` sensors: if more vanish than can
+    be spared, the smallest go first (ties: the later index)."""
+    gone = w < vanish
+    spare = w.size - keep
+    if np.count_nonzero(gone) > spare:
+        idx = np.flatnonzero(gone)
+        order = np.lexsort((-idx, w[idx]))  # ascending weight, then descending index
+        gone[:] = False
+        gone[idx[order[:max(spare, 0)]]] = True
+    return gone
 
 
 def power_problem(objective, p: float, budget: float) -> Problem:
