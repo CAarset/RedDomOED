@@ -164,7 +164,10 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
     phi = grad_F + nu the residual on the face, and grad_i + nu the multiplier of a bound (>= 0 at 0, <= 0 at 1;
     nu >= 0 for the budget). The method stops at a KKT point when every residual and multiplier violation is at most
     ``tol`` max|grad| (invariant under scaling of f); otherwise, if the largest violation exceeds max|phi|, the
-    violated constraint leaves the working set (proportioning [Dos97]), else a Newton step is taken on the face: the
+    violated constraint leaves the working set and a steepest descent step on the new face follows, from the Cauchy
+    point (proportioning [Dos97]: as the violation exceeds max|phi|, this step moves the released constraint
+    inwards, which a Newton step need not do when the reduced Hessian is nearly singular, e.g. for nearly identical
+    sensors, and which rules out cycling); otherwise a Newton step is taken on the face: the
     reduced Hessian Z^T H_FF Z (Z an orthonormal basis of {1^T d = 0} if the budget is in the working set) is made
     positive definite by adding tau I [NW06, Alg. 3.3], and the step is backtracked [NW06, Sect. 3.1] from
     min(1, longest feasible step). Where the change of f is below 1e-6 |f|, function values are dominated by rounding
@@ -188,7 +191,7 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
     budget = bool(c - x.sum() <= bound * max(c, 1.0))
     if (budget or x.sum() > c) and inner.any():
         x[inner] = _project_equal(x[inner], min(max(c - at1.sum(), 0.0), inner.sum()))
-    steps, status = 0, "max_steps"
+    steps, status, proportioning = 0, "max_steps", False
     while steps < maxsteps:
         steps += 1
         free = np.flatnonzero(~(at0 | at1))
@@ -211,8 +214,16 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
                 at0[i] = False
             else:
                 at1[i] = False
+            proportioning = True
             continue
-        d = _modified_newton(p.h(x, free), gf, on)
+        h = p.h(x, free)
+        if proportioning:  # steepest descent on the new face: moves the released constraint inwards
+            d = -(gf - gf.mean()) if on else -gf
+            curv = float(d @ h @ d)
+            t0 = float(d @ d) / curv if curv > 0.0 else np.inf  # the Cauchy point along d
+        else:
+            d, t0 = _modified_newton(h, gf, on), 1.0
+        proportioning = False
         xf = x[free]
         with np.errstate(divide="ignore", invalid="ignore"):
             limits = np.where(d > 0, (1.0 - xf) / d, np.where(d < 0, -xf / d, np.inf))
@@ -222,7 +233,7 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
             tmax, blocker = (c - x.sum()) / d.sum(), -1
         tmax = max(tmax, 0.0)
         # a degenerate step (tmax = 0) only adds the blocking constraint
-        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(1.0, tmax), on)
+        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(t0, tmax), tmax, on)
         if t is None:
             status = "stalled"
             break
@@ -250,8 +261,8 @@ def _resolution(x, d, t) -> bool:
     return t * float(np.abs(d).max(initial=0.0)) > np.finfo(float).eps
 
 
-def _armijo(p, x, free, f, gf, d, t, on):
-    """Backtracking from t (the longest feasible step if below 1, which is then blocked). While the change of f
+def _armijo(p, x, free, f, gf, d, t, tmax, on):
+    """Backtracking from t (blocked if t = tmax, the longest feasible step). While the change of f
     exceeds HZ_EPS |f|: the Armijo condition. Below that, where function values are dominated by rounding [HZ05]:
     their approximate Armijo condition phi'(t) <= (2 ARMIJO - 1) phi'(0), and, unless the step is blocked, a decrease
     of the residual on the face (which a Newton step guarantees there and which fails at the rounding floor). None
@@ -261,7 +272,7 @@ def _armijo(p, x, free, f, gf, d, t, on):
         return None
     face = (lambda v: v - v.mean()) if on else (lambda v: v)
     res = float(np.abs(face(gf)).max())
-    blocked = t < 1.0
+    blocked = t == tmax
     trial = x.copy()
     while _resolution(x, d, t):
         trial[free] = np.clip(x[free] + t * d, 0.0, 1.0)

@@ -64,8 +64,8 @@ def main():
                "time": time.time() - t0}
         rows[k] = rec
 
-        def excess(v):
-            return f"{100 * (v - rel.value) / -rel.value:8.3f}%" if v is not None else f"{'failed':>9}"
+        def excess(v, bound=rel.value):
+            return f"{100 * (v - bound) / -bound:8.3f}%" if v is not None else f"{'failed':>9}"
 
         print(f"{k:4d} {rel.value:11.6f} {c.dominant.size:4d} {c.free.size:4d} {excess(rec['dc'])} "
               f"{excess(rec['pcont'])} {excess(rec['greedy'])}", flush=True)

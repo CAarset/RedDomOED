@@ -58,3 +58,42 @@ def test_dca_step_is_the_restricted_relaxed_problem(small_objective):
     assert np.abs(np.delete(w, T)).max() < 1e-10
     sub = solve_relaxed(obj.restrict(off=np.setdiff1d(np.arange(obj.n), T)), k)
     assert obj.value(w) == pytest.approx(sub.value, rel=1e-9)
+
+
+def _penalised(obj, k, rho):
+    """F_rho(w) = J(w) + rho (||w||_1 - (sum of the k largest entries of w))."""
+    return lambda w: obj.value(w) + rho * (w.sum() - np.sort(w)[-k:].sum())
+
+
+def test_binary_designs_are_strict_local_minima_of_the_exact_penalty(small_objective):
+    """Theorem 5 (ii): F_rho(v) > F_rho(1_S) for feasible v != 1_S with ||v - 1_S||_inf < 1/2 (rho > L)."""
+    obj, k = small_objective, 3
+    f = _penalised(obj, k, 1.01 * dc_threshold(obj))
+    rng = np.random.default_rng(3)
+    for _ in range(5):
+        s = rng.choice(obj.n, k, replace=False)
+        w = obj.indicator(s)
+        fw = f(w)
+        for scale in (0.4, 1e-2, 1e-5):
+            d = rng.uniform(0.0, scale, obj.n) * np.where(w > 0, -1.0, 1.0)  # inwards from 1_S
+            d *= rng.uniform(size=obj.n) < 0.5  # sparse perturbations too
+            if d.sum() > 0:  # stay within the budget: shrink the increases
+                up = d > 0
+                d[up] *= max(0.0, -d[~up].sum()) / d[up].sum()
+            if not d.any():
+                continue
+            assert f(w + d) > fw
+
+
+def test_exact_penalty_has_the_binary_optimum(small_objective):
+    """Theorem 5 (iii): min F_rho over the relaxed feasible set equals the best binary design (sampled from below)."""
+    from itertools import combinations
+
+    obj, k = small_objective, 2
+    best = min(obj.design_value(np.array(c)) for c in combinations(range(obj.n), k))
+    f = _penalised(obj, k, 1.01 * dc_threshold(obj))
+    rng = np.random.default_rng(4)
+    for _ in range(3000):
+        v = rng.dirichlet(np.full(obj.n, rng.choice([0.05, 0.3, 1.0]))) * k * rng.uniform(0.5, 1.0)
+        v = np.minimum(v, 1.0)
+        assert f(v) >= best - 1e-12

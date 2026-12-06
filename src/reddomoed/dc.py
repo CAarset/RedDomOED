@@ -77,4 +77,6 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
             chosen = np.flatnonzero(w)
             break
         g = objective.gradient(w)
+    if chosen.size != k:
+        raise RuntimeError(f"DC schedule ended with {chosen.size} sensors for budget {k}")
     return _finish(objective, chosen, k, relaxed, True, 0, path, gtol, wtol, steps)

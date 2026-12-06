@@ -44,8 +44,9 @@ class Certificate:
 
     @property
     def binary(self) -> bool:
-        """The optimum is binary: no sensor outside the best ``budget`` ties with the threshold."""
-        return self.dominant.size + self.free.size == self.budget
+        """The weights are certified optimal and the optimum is binary: no sensor outside the best ``budget`` ties
+        with the threshold (for weights that are not optimal, the classification says nothing)."""
+        return self.optimal and self.dominant.size + self.free.size == self.budget
 
     @property
     def spread(self) -> float:
