@@ -8,9 +8,12 @@ global minimiser if and only if
     w_i = 0 for every i with grad_i > lambda   (redundant),
     sum(w) = k,
 
-while the sensors with grad_i = lambda (free) share the remaining budget arbitrarily. If exactly k sensors have
-grad_i <= lambda, the optimum is binary. Equalities are tested with a relative tolerance ``gtol`` on the gradient
-and an absolute tolerance ``wtol`` on the weights.
+while the sensors with grad_i = lambda (free) share the remaining budget: the theorem places no further condition on
+their weights. For the A-optimal objective, all global optima share I + R W R^T (tr(X^-1 C) is strictly convex),
+hence the gradient, lambda and this classification; the free weights are unique if no d != 0 on the free sensors has
+sum(d) = 0 and sum_i d_i R_i R_i^T = 0. If exactly k sensors have grad_i <= lambda, the optimum is binary.
+Equalities are tested with a relative tolerance ``gtol`` on the gradient and an absolute tolerance ``wtol`` on the
+weights.
 """
 
 from __future__ import annotations
