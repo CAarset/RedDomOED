@@ -52,10 +52,19 @@ def setup_record(args) -> dict:
     return json.load(open(res)) if res.exists() else {}
 
 
-def prior_trace(args):
+def prior_trace(args, f):
+    """tr C0: --prior-trace, else from the factors file (elastic.py stores it), else from the results.json next to it;
+    0 (values are then J - tr C0) with a warning if none is known."""
     if args.prior_trace is not None:
         return args.prior_trace
-    return setup_record(args).get("setup", {}).get("prior_trace", 0.0)
+    if "prior_trace" in f:
+        return float(f["prior_trace"])
+    known = setup_record(args).get("setup", {}).get("prior_trace")
+    if known is None:
+        warnings.warn("prior trace unknown: values are J - tr C0 and the relative differences are meaningless",
+                      stacklevel=2)
+        return 0.0
+    return known
 
 
 def main():
@@ -72,8 +81,8 @@ def main():
     args = ap.parse_args()
     f = np.load(args.factors)
     J = oed.AOptimal.from_factors(f["r"] / args.noise_scale, f["chat"], f["sensors"], device="cpu")
-    trace0 = prior_trace(args)
-    level = setup_record(args).get("args", {}).get("noise_level")
+    trace0 = prior_trace(args, f)
+    level = float(f["noise_level"]) if "noise_level" in f else setup_record(args).get("args", {}).get("noise_level")
     sigma = None if level is None else level * args.noise_scale  # noise standard deviation / root mean data variance
     ks, extra = budgets(args.budgets), set(budgets(args.start_budgets))
     greedy = oed.greedy(J, max(ks))

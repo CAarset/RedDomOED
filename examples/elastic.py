@@ -195,7 +195,8 @@ def main():
            "budgets": {}}
     print(json.dumps(log["setup"]), flush=True)
     np.save(out / "sensors.npy", sensors)
-    np.savez(out / "factors.npz", **J.factors())
+    np.savez(out / "factors.npz", **J.factors(), prior_trace=trace0, noise_level=args.noise_level)
+    json.dump(log, open(out / "results.json", "w"), indent=1)
     designs = {}
     greedy = oed.greedy(J, max(args.budgets)) if "greedy" in args.methods else None
     warm = None
