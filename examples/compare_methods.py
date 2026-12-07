@@ -78,6 +78,8 @@ def main():
     ap.add_argument("--random-starts", type=int, default=0)
     ap.add_argument("--seed", type=int, default=5)
     ap.add_argument("--out")
+    ap.add_argument("--resume", action="store_true",
+                    help="keep the budgets already in --out and warm-start from the last stored relaxed optimum")
     args = ap.parse_args()
     f = np.load(args.factors)
     J = oed.AOptimal.from_factors(f["r"] / args.noise_scale, f["chat"], f["sensors"], device="cpu")
@@ -87,9 +89,19 @@ def main():
     ks, extra = budgets(args.budgets), set(budgets(args.start_budgets))
     greedy = oed.greedy(J, max(ks))
     rows, warm = {}, None
+    if args.resume and args.out and Path(args.out).exists():
+        done = json.load(open(args.out))
+        rows = {int(k): r for k, r in done["budgets"].items()}
+        if rows:
+            last = rows[max(rows)]
+            warm = np.zeros(J.n)
+            warm[last["support"]] = last["weights"]
+        print(f"resuming after {len(rows)} budgets", flush=True)
     print(f"{'k':>4} {'tr C_post(w*)':>13} {'dom':>4} {'free':>4} {'DC':>9} {'round':>9} {'p-cont':>9} {'greedy':>9} "
           f"{'shared':>6}  (relative difference to the bound, %)", flush=True)
     for k in ks:
+        if k in rows:
+            continue
         t0 = time.time()
         rel = oed.solve_relaxed(J, k, w0=warm)
         warm = rel.weights
