@@ -75,10 +75,15 @@ def load(paths, greedy=None) -> dict:
     paths = [paths] if isinstance(paths, str | Path) else list(paths)
     if len(paths) == 1 and str(paths[0]).endswith(".json"):
         return _with_greedy(json.load(open(paths[0])), greedy)
-    out, greedy = None, None
+    out, seq = None, None
     for path in paths:
+        lines = []
         with open(path) as fh:
-            lines = [json.loads(line) for line in fh if line.strip()]
+            for line in fh:
+                try:
+                    lines.append(json.loads(line))
+                except json.JSONDecodeError:  # a line cut off by an interrupted run: that budget is recomputed
+                    warnings.warn(f"{path}: skipping an incomplete line", stacklevel=2)
         head = lines[0]["header"]
         if out is None:
             out = head | {"budgets": {}}
@@ -86,15 +91,15 @@ def load(paths, greedy=None) -> dict:
             raise ValueError(f"{path}: another set-up than {paths[0]}")
         for line in lines:  # the longest greedy sequence of the header and of later "greedy" lines (resumed runs)
             g = None if "budget" in line else line.get("header", line).get("greedy")
-            if g is not None and (greedy is None or len(g["sensors"]) > len(greedy["sensors"])):
-                greedy = g
+            if g is not None and (seq is None or len(g["sensors"]) > len(seq["sensors"])):
+                seq = g
         for rec in lines[1:]:
             if "budget" in rec:
                 out["budgets"][str(rec["budget"])] = rec
-    out["greedy"] = greedy
+    out["greedy"] = seq
     for k, rec in out["budgets"].items():
-        if greedy is not None and len(greedy["sensors"]) >= int(k):
-            rec.setdefault("greedy_design", greedy["sensors"][: int(k)])
+        if seq is not None and len(seq["sensors"]) >= int(k):
+            rec.setdefault("greedy_design", seq["sensors"][: int(k)])
     out["budgets"] = dict(sorted(out["budgets"].items(), key=lambda kv: int(kv[0])))
     return _with_greedy(out, greedy)
 
@@ -114,16 +119,21 @@ def _with_greedy(out, greedy):
     return out
 
 
-def greedy_sequence(J, budget, cache=None):
-    """Forward greedy selection up to ``budget`` sensors, cached in ``cache`` (.npz: sensors in order and values)."""
+def greedy_sequence(J, budget, cache=None, chunk=100):
+    """Forward greedy selection up to ``budget`` sensors, cached in ``cache`` (.npz: sensors in order and values).
+    A shorter cached sequence is continued, and the cache is saved every ``chunk`` sensors."""
+    sens, vals = np.zeros(0, dtype=np.intp), np.zeros(0)
     if cache and Path(cache).exists():
         g = np.load(cache)
-        if g["sensors"].size >= budget:
-            return g["sensors"], g["values"]
-    g = oed.greedy(J, budget)
-    if cache:
-        np.savez(cache, sensors=g.sensors, values=g.values)
-    return g.sensors, g.values
+        sens, vals = g["sensors"], g["values"]
+    while sens.size < budget:
+        g = oed.greedy(J, min(budget, sens.size + chunk), initial=sens)
+        sens, vals = g.sensors, np.concatenate([vals, g.values])
+        if cache:
+            np.savez(str(cache) + ".tmp.npz", sensors=sens, values=vals)
+            Path(str(cache) + ".tmp.npz").replace(cache)
+        print(f"greedy: {sens.size} sensors", flush=True)
+    return sens, vals
 
 
 def budget_record(J, k, warm, trace0, greedy, args) -> dict:
@@ -229,6 +239,12 @@ def main():
     lines = bool(args.out) and args.out.endswith(".jsonl")
     rows = {}
     if args.resume and args.out and Path(args.out).exists():
+        with open(args.out, "rb+") as fh:  # an interrupted run may have left a cut-off last line
+            fh.seek(0, 2)
+            if fh.tell():
+                fh.seek(-1, 2)
+                if fh.read(1) != b"\n":
+                    fh.write(b"\n")
         done = load([args.out])
         rows = {int(k): r for k, r in done["budgets"].items()}
         if lines and greedy is not None and (done["greedy"] is None
