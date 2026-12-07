@@ -50,7 +50,7 @@ def _cleaned(rel: RelaxedDesign) -> np.ndarray:
 
 def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None, *, theta: float = 0.95,
                     start=None, method: str = "newton", gtol: float = 1e-6, wtol: float = 1e-8,
-                    **solver_options) -> BinaryDesign:
+                    certify_design: bool = True, **solver_options) -> BinaryDesign:
     """Binary design with ``budget`` of the local sensors of ``objective`` by the DC cardinality schedule.
 
     ``theta`` in (0, 1) is the schedule factor (theta -> 0: rounding of the relaxed optimum; for kappa < 1 / (1 - theta)
@@ -58,7 +58,8 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
     :func:`reddomoed.solve_relaxed` for every restricted problem. ``start`` (weights in [0, 1] with sum at most
     ``budget``) replaces the relaxed optimum as starting point; ``relaxed`` is then only the bound. The result's
     ``path`` holds (kappa, weights) per step, ``steps`` the number of restricted problems solved and ``uncertified``
-    the number of those not certified by Theorem 3.
+    the number of those not certified by Theorem 3. ``certify_design=False`` skips the certificate of the final design
+    (one gradient over all sensors; the result's ``certificate`` is then None).
     """
     k = int(budget)
     if not 0.0 < theta < 1.0:
@@ -70,7 +71,8 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
     if start is None:
         w, g, optimal = _cleaned(relaxed), relaxed.certificate.gradient, relaxed.optimal
         if relaxed.certificate.binary:
-            return _finish(objective, np.flatnonzero(w), k, relaxed, True, 0, [(k, w)], gtol, wtol, 0)
+            return _finish(objective, np.flatnonzero(w), k, relaxed, True, 0, [(k, w)], gtol, wtol, 0,
+                           certify_design)
     else:
         w = np.asarray(start, dtype=float).copy()
         if w.shape != (n,) or w.min() < 0.0 or w.max() > 1.0 or w.sum() > k * (1.0 + 1e-12):
@@ -90,7 +92,8 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
             cand = chosen
             path.append((kappa, w))
             continue
-        rel = solve_relaxed(objective.restrict(off=np.setdiff1d(np.arange(n), chosen)), k, w0=w[chosen], **opts)
+        sub = objective.restrict(off=np.setdiff1d(np.arange(n), chosen))
+        rel = solve_relaxed(sub, k, w0=w[chosen], **opts)
         steps += 1
         uncertified += not rel.optimal
         optimal = rel.optimal
@@ -101,11 +104,12 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
         if rel.certificate.binary:
             chosen = np.flatnonzero(w)
             break
-        g = objective.gradient(w)
+        g = np.full(n, np.inf)  # only the candidates' entries are used: from the restricted objective (same values)
+        g[chosen] = sub.gradient(w[chosen])
     if chosen.size != k:
         raise RuntimeError(f"DC schedule ended with {chosen.size} sensors for budget {k}")
     if np.setdiff1d(chosen, origin).size:
         raise RuntimeError("DC selected a sensor outside the support of its starting point")
-    out = _finish(objective, chosen, k, relaxed, True, 0, path, gtol, wtol, steps)
+    out = _finish(objective, chosen, k, relaxed, True, 0, path, gtol, wtol, steps, certify_design)
     out.uncertified = uncertified
     return out

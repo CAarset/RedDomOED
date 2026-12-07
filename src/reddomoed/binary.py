@@ -58,14 +58,16 @@ class BinaryDesign:
 
 def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None, *, delta: float = 0.1,
                    p_min: float = 1e-2, passes: int = 5, vanish: float = 1e-15, method: str = "newton",
-                   gtol: float = 1e-6, wtol: float = 1e-8, **solver_options) -> BinaryDesign:
+                   gtol: float = 1e-6, wtol: float = 1e-8, certify_design: bool = True,
+                   **solver_options) -> BinaryDesign:
     """Binary design with ``budget`` of the local sensors of ``objective`` by p-continuation.
 
     Each pass multiplies p by (1 - ``delta``) until ``p_min``, switching off sensors whose weight drops below
     ``vanish``; a pass that ends with more than ``budget`` sensors is repeated with ``delta`` and ``p_min`` halved, at
     most ``passes`` times. If every pass fails, a RuntimeWarning is issued and the result has ``success=False`` and no
     design (see :class:`BinaryDesign`). ``method`` and ``solver_options`` select the solver of the subproblems (see
-    :func:`reddomoed.solvers.minimize`).
+    :func:`reddomoed.solvers.minimize`). ``certify_design=False`` skips the certificate of the final design (one
+    gradient over all sensors).
     """
     k = int(budget)
     if relaxed is None:
@@ -74,7 +76,8 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
     dom, red, free = cert.dominant, cert.redundant, cert.free
     if cert.binary:  # the relaxed optimum is binary (Theorem 3, strict gap): certified globally optimal
         chosen = np.sort(np.concatenate([dom, free]))
-        return _finish(objective, chosen, k, relaxed, True, 0, [(1.0, relaxed.weights)], gtol, wtol, 0)
+        return _finish(objective, chosen, k, relaxed, True, 0, [(1.0, relaxed.weights)], gtol, wtol, 0,
+                       certify_design)
 
     sub = objective.restrict(on=dom, off=red)  # local sensors of sub = free (in order)
     # the subproblems need not be solved to machine precision (their exponents 1/p amplify rounding)
@@ -100,7 +103,7 @@ def p_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None,
             path.append((p, full))
         if active.size == c:
             chosen = np.sort(np.concatenate([dom, free[active]]))
-            return _finish(objective, chosen, k, relaxed, True, npass, path, gtol, wtol, steps)
+            return _finish(objective, chosen, k, relaxed, True, npass, path, gtol, wtol, steps, certify_design)
         delta, p_min = delta / 2, p_min / 2
     remaining = np.sort(np.concatenate([dom, free[active]]))
     warnings.warn(f"p-continuation for budget {k}: {remaining.size} sensors still undecided at p = {p:.3g} after "
@@ -145,8 +148,8 @@ def power_problem(objective, p: float, budget: float) -> Problem:
     return Problem(objective.n, float(budget), fg, hess, convex=False)
 
 
-def _finish(objective, chosen, k, relaxed, success, passes, path, gtol, wtol, steps):
+def _finish(objective, chosen, k, relaxed, success, passes, path, gtol, wtol, steps, certify_design=True):
     w = objective.indicator(chosen)
-    cert = certify(objective, w, k, gtol=gtol, wtol=wtol)
+    cert = certify(objective, w, k, gtol=gtol, wtol=wtol) if certify_design else None
     return BinaryDesign(np.asarray(chosen, dtype=np.intp), objective.value(w), k, cert, relaxed, success, passes,
                         path, None, steps)

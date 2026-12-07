@@ -172,7 +172,8 @@ def main():
                     help="noise standard deviation / root mean prior data variance")
     ap.add_argument("--tol", type=float, default=1e-8,
                     help="drop the directions of the factorisation with lam / sigma^2 below this")
-    ap.add_argument("--budgets", type=int, nargs="+", default=[10, 20, 40, 80, 160, 320])
+    ap.add_argument("--budgets", type=int, nargs="*", default=[10, 20, 40, 80, 160, 320],
+                    help="budgets of the relaxed and binary designs (none: only the factors and checks)")
     ap.add_argument("--methods", nargs="+", default=list(METHODS), choices=METHODS)
     ap.add_argument("--theta", type=float, default=0.95, help="DC schedule factor")
     ap.add_argument("--random-trials", type=int, default=1000)
@@ -198,7 +199,7 @@ def main():
     np.savez(out / "factors.npz", **J.factors(), prior_trace=trace0, noise_level=args.noise_level)
     json.dump(log, open(out / "results.json", "w"), indent=1)
     designs = {}
-    greedy = oed.greedy(J, max(args.budgets)) if "greedy" in args.methods else None
+    greedy = oed.greedy(J, max(args.budgets)) if "greedy" in args.methods and args.budgets else None
     warm = None
     for k in sorted(args.budgets):
         rec = {}
