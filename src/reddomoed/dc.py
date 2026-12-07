@@ -6,11 +6,17 @@ the gradient of J, the penalty is exact, and each step of the DC algorithm (line
 current weights) is the relaxed problem restricted to the kappa sensors of largest weight: convex, certified by
 Theorem 3, and independent of rho (see the DC manuscript). The method is therefore the cardinality schedule
 
-    kappa_0 = |supp w*|,  kappa_{j+1} = max(k, floor(theta kappa_j)),
-    T_{j+1} = the kappa_{j+1} largest weights of w_j (ties: smallest gradient), w_{j+1} = relaxed optimum over T_{j+1},
+    T_0 = supp w_0,  kappa_0 = |T_0|,  kappa_{j+1} = max(k, floor(theta kappa_j)),
+    T_{j+1} = the kappa_{j+1} largest weights of w_j within T_j (ties: smallest gradient),
+    w_{j+1} = relaxed optimum over T_{j+1},
 
 until kappa = k (the k sensors of T are the design) or a relaxed optimum is binary (then it is the best design within
-its candidate set). Sensors outside T keep weight 0 but compete for T through the tie-break by gradient.
+its candidate set). The starting point w_0 is the relaxed optimum w* by default (dominant weights set to 1, redundant
+ones to 0). Every T_{j+1} is in top_kappa(w_j): weights outside T_j are 0 and tie with the zero weights inside, and
+breaking those ties within T_j is one of the admissible choices. The sets are therefore nested,
+T_{j+1} c T_j c supp w_0, and DC never selects a sensor outside the support of its starting point; from w*, only
+dominant and free sensors (Theorem 3). If w_j is optimal over T_j and T_{j+1} contains its support, w_j stays optimal
+over T_{j+1}, and the step needs no solve.
 """
 
 from __future__ import annotations
@@ -43,13 +49,16 @@ def _cleaned(rel: RelaxedDesign) -> np.ndarray:
 
 
 def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None, *, theta: float = 0.95,
-                    method: str = "newton", gtol: float = 1e-6, wtol: float = 1e-8, **solver_options) -> BinaryDesign:
+                    start=None, method: str = "newton", gtol: float = 1e-6, wtol: float = 1e-8,
+                    **solver_options) -> BinaryDesign:
     """Binary design with ``budget`` of the local sensors of ``objective`` by the DC cardinality schedule.
 
     ``theta`` in (0, 1) is the schedule factor (theta -> 0: rounding of the relaxed optimum; for kappa < 1 / (1 - theta)
     one candidate goes per step). ``method``, ``gtol``, ``wtol`` and ``solver_options`` go to
-    :func:`reddomoed.solve_relaxed` for every restricted problem. The result's ``path`` holds (kappa, weights) per
-    step and ``steps`` the number of restricted problems solved.
+    :func:`reddomoed.solve_relaxed` for every restricted problem. ``start`` (weights in [0, 1] with sum at most
+    ``budget``) replaces the relaxed optimum as starting point; ``relaxed`` is then only the bound. The result's
+    ``path`` holds (kappa, weights) per step, ``steps`` the number of restricted problems solved and ``uncertified``
+    the number of those not certified by Theorem 3.
     """
     k = int(budget)
     if not 0.0 < theta < 1.0:
@@ -58,20 +67,36 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
     if relaxed is None:
         relaxed = solve_relaxed(objective, k, **opts)
     n = objective.n
-    w, g = _cleaned(relaxed), relaxed.certificate.gradient
-    path, steps = [(int(np.count_nonzero(w)), w)], 0
-    if relaxed.certificate.binary:
-        return _finish(objective, np.flatnonzero(w), k, relaxed, True, 0, path, gtol, wtol, 0)
-    kappa = int(np.count_nonzero(w))
+    if start is None:
+        w, g, optimal = _cleaned(relaxed), relaxed.certificate.gradient, relaxed.optimal
+        if relaxed.certificate.binary:
+            return _finish(objective, np.flatnonzero(w), k, relaxed, True, 0, [(k, w)], gtol, wtol, 0)
+    else:
+        w = np.asarray(start, dtype=float).copy()
+        if w.shape != (n,) or w.min() < 0.0 or w.max() > 1.0 or w.sum() > k * (1.0 + 1e-12):
+            raise ValueError("start must lie in [0, 1]^n with sum at most budget")
+        g, optimal = objective.gradient(w), False
+    cand = np.flatnonzero(w > 0.0)
+    if cand.size < k:
+        raise ValueError(f"the starting point has {cand.size} < {k} sensors in its support")
+    origin = cand
+    path, steps, uncertified, kappa = [(cand.size, w)], 0, 0, cand.size
     while True:
         kappa = max(k, int(np.floor(theta * kappa)))
-        chosen = np.sort(np.lexsort((g, -w))[:kappa])  # largest weights first, ties by smallest gradient
+        chosen = np.sort(cand[np.lexsort((g[cand], -w[cand]))[:kappa]])  # largest weights, ties by smallest gradient
         if kappa == k:
             break
+        if optimal and np.count_nonzero(w[chosen]) == np.count_nonzero(w):  # T contains supp w: still optimal
+            cand = chosen
+            path.append((kappa, w))
+            continue
         rel = solve_relaxed(objective.restrict(off=np.setdiff1d(np.arange(n), chosen)), k, w0=w[chosen], **opts)
         steps += 1
+        uncertified += not rel.optimal
+        optimal = rel.optimal
         w = np.zeros(n)
         w[chosen] = _cleaned(rel)
+        cand = chosen
         path.append((kappa, w))
         if rel.certificate.binary:
             chosen = np.flatnonzero(w)
@@ -79,4 +104,8 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
         g = objective.gradient(w)
     if chosen.size != k:
         raise RuntimeError(f"DC schedule ended with {chosen.size} sensors for budget {k}")
-    return _finish(objective, chosen, k, relaxed, True, 0, path, gtol, wtol, steps)
+    if np.setdiff1d(chosen, origin).size:
+        raise RuntimeError("DC selected a sensor outside the support of its starting point")
+    out = _finish(objective, chosen, k, relaxed, True, 0, path, gtol, wtol, steps)
+    out.uncertified = uncertified
+    return out

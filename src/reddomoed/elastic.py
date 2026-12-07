@@ -296,11 +296,16 @@ class ElasticSource:
         u.vec.FV().NumPy()[:] = self.solve(2.0 * np.pi * float(frequency), self._load @ coef)[:, 0]
         return u
 
-    def observation_matrix(self, points: np.ndarray, radius: float = 0.01, kernel: str = "point") -> np.ndarray:
+    def observation_matrix(self, points: np.ndarray, radius: float = 0.01, kernel: str = "point",
+                           frequencies=None) -> np.ndarray:
         """Dense observation matrix (4 len(frequencies) len(points) x parameter ndof): both displacement components
         at every point (``kernel="point"``), or their normalised local averages over a ball (``"ball"``; the mesh must
         resolve it) or a Gaussian (``"gaussian"``) of radius ``radius``. With K complex symmetric, the rows are Re / Im
-        of (L^T K^-1 O^T)^T: one multi-right-hand-side solve per frequency."""
+        of (L^T K^-1 O^T)^T: one multi-right-hand-side solve per frequency. ``frequencies``: a subset of the model's
+        (default: all), e.g. one at a time; the rows of several frequencies are stacked in their order."""
+        freqs = self.frequencies if frequencies is None else tuple(float(f) for f in np.atleast_1d(frequencies))
+        if not set(freqs) <= set(self.frequencies):
+            raise ValueError(f"frequencies must be among the model's {self.frequencies}")
         points = np.asarray(points, dtype=float)
         if kernel == "point":
             obs = ngsrng.observation_operator(self._scalar, points=points)
@@ -309,8 +314,8 @@ class ElasticSource:
         zero = sp.csr_matrix(obs.shape)
         cols = sp.vstack([sp.hstack([obs, zero]), sp.hstack([zero, obs])]).T.tocsc()  # x rows, then y rows
         n2 = cols.shape[1]
-        out = np.empty((2 * len(self.frequencies) * n2, self.parameter_space.ndof))
-        for i, f in enumerate(self.frequencies):
+        out = np.empty((2 * len(freqs) * n2, self.parameter_space.ndof))
+        for i, f in enumerate(freqs):
             for a in range(0, n2, BLOCK):  # a block of right-hand sides at a time: memory O(state ndof BLOCK)
                 b = min(a + BLOCK, n2)
                 z = self._load.T @ self.solve(2.0 * np.pi * f, cols[:, a:b].toarray())  # parameter ndof x (b - a)

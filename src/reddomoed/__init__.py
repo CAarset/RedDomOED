@@ -12,12 +12,14 @@ from .binary import BinaryDesign, p_continuation
 from .certificate import Certificate, certify
 from .dc import dc_continuation, dc_threshold
 from .dense import DenseAOptimal
+from .gram import GramObservations
 from .objective import AOptimal
 from .relaxed import RelaxedDesign, solve_relaxed
 
 __all__ = [
     "AOptimal",
     "DenseAOptimal",
+    "GramObservations",
     "Certificate",
     "certify",
     "RelaxedDesign",

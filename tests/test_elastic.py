@@ -27,6 +27,9 @@ def test_observation_matrix_is_the_sampled_state(model):
         rows += [vals.real, vals.imag]
     np.testing.assert_allclose(g @ s, np.concatenate(rows), rtol=1e-8, atol=1e-10 * np.abs(g @ s).max())
     assert np.array_equal(model.sensor_of_row(len(points)), np.tile(np.arange(4), 8))
+    # one frequency at a time: the blocks of the whole matrix
+    np.testing.assert_allclose(model.observation_matrix(points, frequencies=1.5), g[4 * len(points):], rtol=1e-9,
+                               atol=1e-12 * np.abs(g).max())
 
 
 def test_boulders_break_the_symmetry():

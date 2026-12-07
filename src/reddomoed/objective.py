@@ -35,6 +35,7 @@ __all__ = ["AOptimal"]
 
 HESSIAN_BLOCK = 1 << 24  # entries of the observation-pair blocks of a Hessian (128 MB)
 GRAM_LIMIT = 1 << 30  # gram="auto": consider the sensor Grams if they take at most this many bytes
+PRIOR_COVARIANCE = "selinv"  # ngsrng method of the prior's local covariance: exact by selected inversion
 GRADIENT_FORMULAS = ("paper", "gram", "autograd")
 HESSP_FORMULAS = ("paper", "sandwich", "gram", "autograd")
 
@@ -444,7 +445,8 @@ class AOptimal:
 
     # --------------------------------------------------------------------------------------- traces and posterior
     def prior_trace(self) -> float:
-        """tr C0 (L2 trace), exact: one-off cost of one covariance application per free dof (cached by ngsrng)."""
+        """tr C0 (L2 trace), exact: ngsrng's selected inversion of the prior precision (one sparse factorisation;
+        cached by ngsrng)."""
         return float(self._prior_covariance().trace()[0])
 
     def posterior_trace(self, w) -> float:
@@ -454,12 +456,13 @@ class AOptimal:
     def _prior_covariance(self):
         if self.observations is None:
             raise ValueError("prior traces, variance maps and posteriors need the ngsrng observations")
-        return ngsrng.local_covariance(self.prior, "exact")
+        return ngsrng.local_covariance(self.prior, PRIOR_COVARIANCE)
 
     def variance(self, w):
         """Posterior pointwise variance as a GridFunction (exact; no new solves per design)."""
         self._prior_covariance()
-        return self.observations.local_covariance(noise_scaling=self.observation_weights(w)).variance()
+        return self.observations.local_covariance(noise_scaling=self.observation_weights(w),
+                                                  prior_method=PRIOR_COVARIANCE).variance()
 
     def prior_variance(self):
         return self._prior_covariance().variance()

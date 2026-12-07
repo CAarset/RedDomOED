@@ -1218,7 +1218,7 @@ dependencies = [
 [[package]]
 name = "ngsrng"
 version = "0.0.1"
-source = { git = "https://github.com/CAarset/ngsrng?branch=main#fd974f1f23c48ab1986361bfe5892a3951304d3c" }
+source = { git = "https://github.com/CAarset/ngsrng?branch=main#50f7d80941358435184463bd691d9f81c3892beb" }
 dependencies = [
     { name = "ngsolve" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },

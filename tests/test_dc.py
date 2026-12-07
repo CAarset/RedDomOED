@@ -97,3 +97,27 @@ def test_exact_penalty_has_the_binary_optimum(small_objective):
         v = rng.dirichlet(np.full(obj.n, rng.choice([0.05, 0.3, 1.0]))) * k * rng.uniform(0.5, 1.0)
         v = np.minimum(v, 1.0)
         assert f(v) >= best - 1e-12
+
+
+@pytest.mark.parametrize("k", [2, 4, 7])
+def test_dc_selects_dominant_and_free_sensors_only(small_objective, k):
+    """The candidate sets are nested in the support of the start: from the relaxed optimum, DC never selects a
+    redundant sensor, and every restricted problem is certified."""
+    rel = solve_relaxed(small_objective, k)
+    des = dc_continuation(small_objective, k, rel)
+    c = rel.certificate
+    assert np.isin(des.sensors, np.union1d(c.dominant, c.free)).all()
+    assert des.uncertified == 0
+    supports = [np.flatnonzero(w) for _, w in des.path]
+    assert all(np.isin(b, a).all() for a, b in zip(supports, supports[1:], strict=False))
+
+
+def test_dc_from_other_starting_points(small_objective):
+    obj, k = small_objective, 3
+    rel = solve_relaxed(obj, k)
+    rand = np.random.default_rng(1).uniform(0.0, 1.0, obj.n)
+    for start in (np.full(obj.n, k / obj.n), np.minimum(rand * k / rand.sum(), 1.0)):
+        des = dc_continuation(obj, k, rel, start=start)
+        assert des.sensors.size == k and des.value >= rel.value - 1e-12
+    with pytest.raises(ValueError):
+        dc_continuation(obj, k, rel, start=np.full(obj.n, 1.0))

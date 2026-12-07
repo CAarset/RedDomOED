@@ -44,6 +44,7 @@ class BinaryDesign:
     path: list = field(default_factory=list)  # (p, local weights) along the successful (or last) pass
     remaining: np.ndarray | None = None  # failure only: sensors on or undecided at the end of the last pass
     steps: int = 0  # subproblems solved (all passes)
+    uncertified: int = 0  # DC only: restricted relaxed problems not certified by Theorem 3
 
     @property
     def certified(self) -> bool:
