@@ -223,7 +223,7 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
             t0 = float(d @ d) / curv if curv > 0.0 else np.inf  # the Cauchy point along d
         else:
             d, t0 = _modified_newton(h, gf, on), 1.0
-        proportioning = False
+        newton, proportioning = not proportioning, False
         xf = x[free]
         with np.errstate(divide="ignore", invalid="ignore"):
             limits = np.where(d > 0, (1.0 - xf) / d, np.where(d < 0, -xf / d, np.inf))
@@ -233,7 +233,7 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
             tmax, blocker = (c - x.sum()) / d.sum(), -1
         tmax = max(tmax, 0.0)
         # a degenerate step (tmax = 0) only adds the blocking constraint
-        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(t0, tmax), tmax, on)
+        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(t0, tmax), tmax, on, newton)
         if t is None:
             status = "stalled"
             break
@@ -261,12 +261,14 @@ def _resolution(x, d, t) -> bool:
     return t * float(np.abs(d).max(initial=0.0)) > np.finfo(float).eps
 
 
-def _armijo(p, x, free, f, gf, d, t, tmax, on):
+def _armijo(p, x, free, f, gf, d, t, tmax, on, newton=True):
     """Backtracking from t (blocked if t = tmax, the longest feasible step). While the change of f
     exceeds HZ_EPS |f|: the Armijo condition. Below that, where function values are dominated by rounding [HZ05]:
-    their approximate Armijo condition phi'(t) <= (2 ARMIJO - 1) phi'(0), and, unless the step is blocked, a decrease
-    of the residual on the face (which a Newton step guarantees there and which fails at the rounding floor). None
-    if no step changes x by more than rounding."""
+    their approximate Armijo condition phi'(t) <= (2 ARMIJO - 1) phi'(0), and, for a ``newton`` step that is not
+    blocked, a decrease of the residual on the face (which a Newton step guarantees there and which fails at the
+    rounding floor). A proportioning step (steepest descent to the Cauchy point) need not decrease the max-norm of
+    the residual, and is accepted on the approximate Armijo condition alone. None if no step changes x by more than
+    rounding."""
     slope = float(gf @ d)
     if not slope < 0.0:
         return None
@@ -281,7 +283,7 @@ def _armijo(p, x, free, f, gf, d, t, tmax, on):
             if ft <= f + ARMIJO * t * slope:
                 return t
         elif float(gt[free] @ d) <= (2.0 * ARMIJO - 1.0) * slope and (
-                blocked or float(np.abs(face(gt[free])).max()) < res):
+                blocked or not newton or float(np.abs(face(gt[free])).max()) < res):
             return t
         t, blocked = 0.5 * t, False
     return None
