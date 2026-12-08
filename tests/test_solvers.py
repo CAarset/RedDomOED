@@ -9,7 +9,7 @@ import pytest
 from reddomoed import p_continuation, solve_relaxed
 from reddomoed.binary import power_problem
 from reddomoed.relaxed import relaxed_problem
-from reddomoed.solvers import minimize, project
+from reddomoed.solvers import Problem, _active_set, minimize, project
 
 HAVE_CASADI = importlib.util.find_spec("casadi") is not None
 needs_casadi = pytest.mark.skipif(not HAVE_CASADI, reason="CasADi not installed")
@@ -32,6 +32,16 @@ def test_projection_onto_capped_simplex(c):
         for _ in range(5):
             z = project(rng.uniform(0, 1, 12) * min(1.0, c / 12), c)
             assert np.linalg.norm(x - y) <= np.linalg.norm(x - z) + 1e-12
+
+
+def test_active_set_takes_steps_below_rounding_to_a_bound():
+    """A free weight at 1e-17 blocks the step after t ~ 1e-17, which no line search resolves: the step only puts the
+    weight on its bound (it stalled before, as on the elastic example at sigma = 1, budget 1790)."""
+    a = np.array([0.5, 0.5, -1.0])
+    p = Problem(3, 1.0, lambda x: (0.5 * float((x - a) @ (x - a)), x - a), lambda x, s: np.eye(len(s)))
+    x, _, status = _active_set(p, np.array([0.5, 0.5 - 1e-17, 1e-17]), bound=0.0)
+    assert status == "kkt"
+    assert np.array_equal(x, [0.5, 0.5, 0.0])
 
 
 def test_power_problem_derivatives(small_objective):

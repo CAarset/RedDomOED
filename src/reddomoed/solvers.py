@@ -157,8 +157,10 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
     The working set holds bounds (x_i = 0 or 1) and possibly the budget (sum(x) = c); on the free variables F, steps
     solve the equality-constrained Newton problem of the face. Variables within ``bound`` of a bound start on it, and
     the budget starts in the working set if it is active to that tolerance. A step that reaches a constraint (a
-    bound, or the budget if it is not in the working set) adds it, with no special case for degenerate steps of
-    length 0. With no free variable, the budget is linearly dependent on the bounds and leaves the working set.
+    bound, or the budget if it is not in the working set) adds it. If it reaches it within rounding (a degenerate
+    step, of length 0 or changing x by at most eps, e.g. for a weight left at 1e-16 by an earlier step), it only adds
+    the constraint, without a line search, which could not resolve the step. With no free variable, the budget is
+    linearly dependent on the bounds and leaves the working set.
 
     At each iterate, nu = -mean(grad_F) is the budget multiplier (nu = 0 if the budget is not in the working set),
     phi = grad_F + nu the residual on the face, and grad_i + nu the multiplier of a bound (>= 0 at 0, <= 0 at 1;
@@ -232,8 +234,10 @@ def _active_set(p: Problem, x, maxsteps: int | None = None, tol: float = 1e-12, 
         if not budget and d.sum() > 0 and (c - x.sum()) / d.sum() < tmax:
             tmax, blocker = (c - x.sum()) / d.sum(), -1
         tmax = max(tmax, 0.0)
-        # a degenerate step (tmax = 0) only adds the blocking constraint
-        t = 0.0 if tmax <= 0.0 else _armijo(p, x, free, f, gf, d, min(t0, tmax), tmax, on, newton)
+        if tmax <= t0 and not _resolution(x, d, tmax):  # degenerate: the constraint is reached within rounding
+            t = tmax
+        else:
+            t = _armijo(p, x, free, f, gf, d, min(t0, tmax), tmax, on, newton)
         if t is None:
             status = "stalled"
             break
