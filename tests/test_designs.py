@@ -94,6 +94,24 @@ def test_greedy_matches_brute_force_steps(small_objective):
     np.testing.assert_allclose(warm.values, res.values[2:], rtol=1e-10)
 
 
+@pytest.mark.parametrize("refresh", [1, 3, 50])
+def test_incremental_greedy_matches_gains(small_objective, refresh):
+    """greedy_extend (Woodbury updates of the gain blocks) selects as the gains recomputed at every step, also with
+    sensors fixed on and from an initial design."""
+    for obj, start in ((small_objective, []), (small_objective.restrict(on=[1], off=[4]), [2])):
+        budget = min(obj.n, 12)
+        chosen, values = list(start), []
+        for _ in range(budget - len(start)):
+            g = obj.gains(chosen)
+            g[chosen] = -np.inf
+            j = int(np.argmax(g))
+            chosen.append(j)
+            values.append(obj.design_value(chosen))
+        added, vals = obj.greedy_extend(start, budget, refresh=refresh)
+        assert list(start) + added.tolist() == chosen
+        np.testing.assert_allclose(vals, values, rtol=1e-10)
+
+
 def test_gains_match_design_values(small_objective):
     """gains(S)_j = J(S) - J(S + {j}), also with sensors fixed on (a base matrix) and fewer local sensors."""
     for obj, chosen in ((small_objective, []), (small_objective, [3, 7]), (small_objective.restrict(on=[1], off=[4]),

@@ -26,6 +26,7 @@ runs in float64 torch on the prior's device (a GPU if the prior runs on one); we
 from __future__ import annotations
 
 import copy
+import os
 
 import ngsrng
 import numpy as np
@@ -34,10 +35,20 @@ import torch
 __all__ = ["AOptimal"]
 
 HESSIAN_BLOCK = 1 << 24  # entries of the observation-pair blocks of a Hessian (128 MB)
-GRAM_LIMIT = 1 << 30  # gram="auto": consider the sensor Grams if they take at most this many bytes
+GRAM_MEMORY_SHARE = 0.125  # gram="auto": the sensor Grams may take at most this share of the device's memory
 PRIOR_COVARIANCE = "selinv"  # ngsrng method of the prior's local covariance: exact by selected inversion
 GRADIENT_FORMULAS = ("paper", "gram", "autograd")
 HESSP_FORMULAS = ("paper", "sandwich", "gram", "autograd")
+
+
+def _memory(device: torch.device) -> int:
+    """Bytes of memory of ``device``: the GPU's, or the machine's physical memory."""
+    if device.type == "cuda":
+        return int(torch.cuda.get_device_properties(device).total_memory)
+    try:
+        return int(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES"))
+    except (AttributeError, ValueError, OSError):  # no sysconf (Windows): assume 8 GB
+        return 8 << 30
 
 
 class AOptimal:
@@ -60,7 +71,8 @@ class AOptimal:
     gram : bool or "auto"
         Precompute the sensor Grams P_k = R_k R_k^T (n l(l+1)/2 numbers) and evaluate L_w, gradients and Hessian-vector
         products from them (cost independent of the observations per sensor). "auto": if they take at most
-        ``GRAM_LIMIT`` bytes and gradients from them are faster on this device (timed at set-up).
+        ``GRAM_MEMORY_SHARE`` of the device's memory and gradients from them are faster on this device (timed at
+        set-up).
 
     Weights are local to the design variables: :meth:`restrict` fixes sensors to 1 (always on) or 0 (off) and returns
     the objective over the remaining ones; :meth:`expand` maps local weights back to all sensors. Values are always
@@ -139,7 +151,7 @@ class AOptimal:
         self._tri_w = torch.where(self._tri[0] == self._tri[1], 1.0, 2.0).to(torch.float64)  # <A, B> in packed form
         self._gram = None  # n x l(l+1)/2: packed P_k (None: not used)
         if gram == "auto":
-            gram = n * self._tri.shape[1] * 8 <= GRAM_LIMIT and self._gram_is_faster()
+            gram = n * self._tri.shape[1] * 8 <= GRAM_MEMORY_SHARE * _memory(self.device) and self._gram_is_faster()
         elif gram:
             self._gram = self._sensor_grams()
 
@@ -290,6 +302,8 @@ class AOptimal:
             return self._unpack(self._gram[nz].T @ v[nz])
         vr = v[self._rows_t]
         nz = torch.nonzero(vr).ravel()
+        if 2 * nz.numel() >= vr.numel():  # mostly nonzero: multiply through instead of gathering columns
+            return (self._r * vr) @ self._r.T
         rn = self._r[:, nz]
         return (rn * vr[nz]) @ rn.T
 
@@ -442,6 +456,77 @@ class AOptimal:
             eye = torch.eye(q, dtype=torch.float64, device=self.device)
             out[idx] = torch.linalg.solve(p + eye, cq).diagonal(dim1=1, dim2=2).sum(-1).cpu().numpy()
         return out
+
+    def greedy_extend(self, chosen, budget: int, refresh: int = 50) -> tuple[np.ndarray, np.ndarray]:
+        """Forward greedy selection from the binary design ``chosen`` until it has ``budget`` sensors: the sensors
+        added, in order, and J after each addition. The same selection as maximising :meth:`gains` at every step
+        (ties: the lowest index), but cheaper per step.
+
+        :meth:`gains` needs, for every sensor j, the q x q blocks P_j = R_j^T L^-1 R_j and C_j = (S L^-1 R_j)^T
+        (S L^-1 R_j). Adding sensor s changes L by R_s R_s^T, so by the Woodbury identity, with Z_s = L^-1 R_s,
+        K = I + R_s^T Z_s, A = Z_s^T R, B = K^-1 A and D = (G R_s)^T R (G = L^-1 C_hat L^-1),
+
+            P_j <- P_j - A_j^T B_j,    C_j <- C_j - D_j^T B_j - B_j^T D_j + B_j^T (R_s^T G R_s) B_j,
+
+        one product of R with 2 q columns (O(q l m)) instead of two with all of L^-1 (O(l^2 m)). The blocks are
+        recomputed from scratch every ``refresh`` additions, which bounds the accumulated rounding.
+        """
+        chosen = [int(i) for i in np.asarray(chosen, dtype=np.intp).ravel()]
+        budget = int(budget)
+        if not len(chosen) <= budget <= self.n:
+            raise ValueError("need len(chosen) <= budget <= number of sensors")
+        order = np.argsort(self._rows, kind="stable")
+        blocks = np.split(order, np.cumsum(np.bincount(self._rows, minlength=self.n))[:-1])  # columns per sensor
+        groups = {}
+        for j in range(self.n):
+            groups.setdefault(blocks[j].size, []).append(j)
+        groups = [(np.array(idx), torch.as_tensor(np.array([blocks[j] for j in idx]).T, device=self.device))
+                  for idx in groups.values()]  # (sensors, columns of shape (q, sensors))
+        dev, f64 = self.device, torch.float64
+        added, values, value = [], [], 0.0
+        while len(chosen) < budget:
+            if (len(added) % refresh) == 0:  # (re)compute the blocks for the current design
+                lw = self._weighted_gram(self._t(self.indicator(chosen)), self._uses_gram()) + self._lw0()
+                chol = torch.linalg.cholesky(lw)
+                x = torch.cholesky_solve(self._half.T.contiguous(), chol)  # L^-1 S^T
+                value = float((self._half * x.T).sum()) - self._trace_chat  # exact J again (no drift in the sum)
+                z = torch.cholesky_solve(self._r, chol)  # L^-1 R
+                y = x.T @ self._r  # S L^-1 R
+                state = []
+                for _, cols in groups:
+                    state.append([torch.einsum("lac,lbc->cab", self._r[:, cols], z[:, cols]),
+                                  torch.einsum("lac,lbc->cab", y[:, cols], y[:, cols])])
+                del z, y
+            gains = np.empty(self.n)
+            for (idx, _), (p, cq) in zip(groups, state, strict=True):
+                eye = torch.eye(p.shape[1], dtype=f64, device=dev)
+                gains[idx] = torch.linalg.solve(p + eye, cq).diagonal(dim1=1, dim2=2).sum(-1).cpu().numpy()
+            gains[chosen] = -np.inf
+            s = int(np.argmax(gains))
+            value -= gains[s]
+            chosen.append(s)
+            added.append(s)
+            values.append(value)
+            if len(chosen) == budget:
+                break
+            rs = self._r[:, torch.as_tensor(blocks[s], device=dev)]  # l x q_s
+            zs = torch.cholesky_solve(rs, chol)
+            grs = x @ (x.T @ rs)  # G R_s
+            ad = torch.cat([zs, grs], 1).T @ self._r  # [A; D]: 2 q_s x m
+            q = rs.shape[1]
+            k = torch.eye(q, dtype=f64, device=dev) + rs.T @ zs
+            a, d = ad[:q], ad[q:]
+            b = torch.linalg.solve(k, a)
+            dstar = rs.T @ grs
+            for (_, cols), pc in zip(groups, state, strict=True):
+                ag, bg, dg = a[:, cols], b[:, cols], d[:, cols]  # (q_s, q, sensors)
+                pc[0] -= torch.einsum("aqs,ars->sqr", ag, bg)
+                t = torch.einsum("aqs,ars->sqr", dg, bg)
+                pc[1] -= t + t.transpose(1, 2) - torch.einsum("aqs,ab,brs->sqr", bg, dstar, bg)
+            lw = lw + rs @ rs.T
+            chol = torch.linalg.cholesky(lw)
+            x = torch.cholesky_solve(self._half.T.contiguous(), chol)
+        return np.asarray(added, dtype=np.intp), np.asarray(values)
 
     # --------------------------------------------------------------------------------------- traces and posterior
     def prior_trace(self) -> float:

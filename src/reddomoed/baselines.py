@@ -30,12 +30,17 @@ def greedy(objective, budget: int, initial=()) -> GreedyDesign:
     """Add, one at a time, the sensor that decreases J most (ties: the lowest index), starting from ``initial``.
 
     Needs only the objective's ``gains`` (the decrease of J from adding each sensor to a binary design, in closed
-    form for :class:`reddomoed.AOptimal`), ``value``, ``indicator`` and ``n``.
+    form for :class:`reddomoed.AOptimal`), ``value``, ``indicator`` and ``n``; an objective with ``greedy_extend``
+    (:meth:`reddomoed.AOptimal.greedy_extend`, which updates the gains incrementally) selects the same way itself.
     """
     chosen = [int(i) for i in np.asarray(initial, dtype=np.intp).ravel()]
     budget = int(budget)
     if not len(chosen) <= budget <= objective.n:
         raise ValueError("need len(initial) <= budget <= number of sensors")
+    extend = getattr(objective, "greedy_extend", None)
+    if extend is not None:  # the objective updates its gains incrementally (AOptimal)
+        added, values = extend(chosen, budget)
+        return GreedyDesign(np.array(chosen + added.tolist(), dtype=np.intp), values, len(chosen))
     value = objective.value(objective.indicator(chosen))
     values = []
     for _ in range(budget - len(chosen)):

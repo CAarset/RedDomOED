@@ -55,7 +55,7 @@ def test_gram_choice(small, monkeypatch):
     assert AOptimal(small["obs"], small["sensors"], gram=True)._gram is not None
     assert AOptimal(small["obs"], small["sensors"], gram=False)._gram is None
     AOptimal(small["obs"], small["sensors"])  # "auto": timed, either way
-    monkeypatch.setattr(reddomoed.objective, "GRAM_LIMIT", 10)
+    monkeypatch.setattr(reddomoed.objective, "GRAM_MEMORY_SHARE", 1e-15)  # no Grams within the limit
     obj = AOptimal(small["obs"], small["sensors"])
     assert obj._gram is None
     w = np.full(obj.n, 0.3)
