@@ -121,3 +121,20 @@ def test_dc_from_other_starting_points(small_objective):
         assert des.sensors.size == k and des.value >= rel.value - 1e-12
     with pytest.raises(ValueError):
         dc_continuation(obj, k, rel, start=np.full(obj.n, 1.0))
+
+
+@pytest.mark.parametrize("k", [2, 3, 5])
+def test_known_relaxed_optimum_replaces_the_solve(small_objective, k):
+    """From another start, a candidate set containing the support of the certified relaxed optimum w* has w* as its
+    optimum: taking it without a solve gives the same design as solving (w* unknown: certificate marked invalid)."""
+    from dataclasses import replace
+
+    obj = small_objective
+    rel = solve_relaxed(obj, k)
+    unknown = replace(rel, certificate=replace(rel.certificate, optimal=False))
+    start = np.full(obj.n, k / obj.n)
+    fast = dc_continuation(obj, k, rel, start=start)
+    slow = dc_continuation(obj, k, unknown, start=start)
+    assert fast.sensors.tolist() == slow.sensors.tolist()
+    assert fast.value == pytest.approx(slow.value, rel=1e-12)
+    assert fast.steps < slow.steps

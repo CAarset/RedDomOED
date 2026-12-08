@@ -17,7 +17,10 @@ ones to 0). Every T_{j+1} is in top_kappa(w_j): weights outside T_j are 0 and ti
 breaking those ties within T_j is one of the admissible choices. The sets are therefore nested,
 T_{j+1} c T_j c supp w_0, and DC never selects a sensor outside the support of its starting point; from w*, only
 dominant and free sensors (Theorem 3). If w_j is optimal over T_j and T_{j+1} contains its support, w_j stays optimal
-over T_{j+1}, and the step needs no solve.
+over T_{j+1}, and the step needs no solve. Likewise, from another starting point, a candidate set that contains the
+support of the (certified) relaxed optimum w* over all sensors has w* as an optimum: w* is feasible there and no set
+of fewer candidates can do better. Such a step takes w* without a solve (any optimum over T is an admissible DCA
+iterate; the optimum is unique unless the free sensor Grams are linearly dependent).
 """
 
 from __future__ import annotations
@@ -79,6 +82,8 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
         if w.shape != (n,) or w.min() < 0.0 or w.max() > 1.0 or w.sum() > k * (1.0 + 1e-12):
             raise ValueError("start must lie in [0, 1]^n with sum at most budget")
         g, optimal = objective.gradient(w), False
+    known = _cleaned(relaxed) if relaxed.optimal else None  # optimal over every candidate set containing its support
+    known_support = None if known is None else np.flatnonzero(known > 0.0)
     cand = np.flatnonzero(w > 0.0)
     if cand.size < k:
         raise ValueError(f"the starting point has {cand.size} < {k} sensors in its support")
@@ -92,6 +97,13 @@ def dc_continuation(objective, budget: int, relaxed: RelaxedDesign | None = None
         if optimal and np.count_nonzero(w[chosen]) == np.count_nonzero(w):  # T contains supp w: still optimal
             cand = chosen
             path.append((kappa, w))
+            continue
+        if known is not None and np.isin(known_support, chosen).all():  # T contains supp w*: w* is optimal over T
+            w, g, optimal, cand = known, relaxed.certificate.gradient, True, chosen
+            path.append((kappa, w))
+            if relaxed.certificate.binary:
+                chosen = np.flatnonzero(w)
+                break
             continue
         sub = objective.restrict(off=np.setdiff1d(np.arange(n), chosen))
         rel = solve_relaxed(sub, k, w0=w[chosen], **opts)
