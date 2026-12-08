@@ -7,9 +7,11 @@ observing at several frequencies.
 
 The candidates are a line just below the surface (spacing 0.005) and 25 boreholes (spacing 0.02): 2406 sensors, each
 observing both displacement components at its location, real and imaginary parts, at every frequency (by default
-f = 1, ..., 6, angular frequencies 2 pi f: 24 real observations per sensor). The noise is white (independent,
-identically distributed Gaussian) with standard deviation sigma = ``--noise-level`` times the root mean prior variance
-of the data.
+f = 1, ..., 10, angular frequencies 2 pi f: 40 real observations per sensor). The waves are discretised with
+elements of order 4 (``--order``), the source with order 2 (``--parameter-order``): on the default mesh, the sensor data
+of a smooth source agree with those of a mesh refined by 0.6 to 0.05% at f = 6 and 0.2% at f = 10. The noise is white
+(independent, identically distributed Gaussian) with standard deviation sigma = ``--noise-level`` times the root mean
+prior variance of the data.
 
 The observation matrix G is computed one frequency at a time and cached (``--cache``, default ``--out``) as memory
 maps with its Gram matrices; the objective's factors are exact, from the generalised eigenproblem of G^T G and the
@@ -55,8 +57,8 @@ def observation_blocks(model, geometry, sensors, args, out: Path):
     for f in model.frequencies:
         cache, gcache, key = (out / f"observation_matrix_{f:g}.npy", out / f"gram_{f:g}.npy",
                               out / f"observation_matrix_{f:g}.key")
-        spec = repr((geometry, tuple(args.maxh), args.source_maxh, args.order, f, args.kernel, args.radius,
-                     sensors.round(12).tolist()))
+        spec = repr((el.MODEL_VERSION, geometry, tuple(args.maxh), args.source_maxh, args.order,
+                     getattr(args, "parameter_order", None), f, args.kernel, args.radius, sensors.round(12).tolist()))
         if not (cache.exists() and gcache.exists() and key.exists() and key.read_text() == spec):
             t = time.time()
             g = model.observation_matrix(sensors, radius=args.radius, kernel=args.kernel, frequencies=f)
@@ -76,7 +78,8 @@ def setup(args, out: Path):
     mesh = geometry.mesh(maxh=tuple(args.maxh), source_maxh=args.source_maxh)
     sensors = geometry.sensors(surface_spacing=args.surface_spacing, boreholes=args.boreholes,
                                borehole_spacing=args.borehole_spacing)
-    model = el.ElasticSource(geometry, mesh, order=args.order, frequencies=tuple(args.frequencies))
+    model = el.ElasticSource(geometry, mesh, order=args.order, frequencies=tuple(args.frequencies),
+                             parameter_order=getattr(args, "parameter_order", None))
     prior = hz.prior(model.parameter_space, seed=0)
     if len(prior.space.free) != model.parameter_space.ndof:
         raise ValueError("expected a parameter space without fixed dofs")
@@ -158,17 +161,19 @@ class FullRank:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--order", type=int, default=2)
-    ap.add_argument("--frequencies", type=float, nargs="+", default=[1.0, 2.0, 3.0, 4.0, 5.0, 6.0])
+    ap.add_argument("--order", type=int, default=4, help="polynomial order of the waves")
+    ap.add_argument("--parameter-order", type=int, default=2, help="polynomial order of the source")
+    ap.add_argument("--frequencies", type=float, nargs="+", default=[float(f) for f in range(1, 11)])
     ap.add_argument("--maxh", type=float, nargs=3, default=[0.02, 0.033, 0.045],
-                    help="mesh size per layer (about a fifth of the S wavelength at the highest frequency)")
+                    help="mesh size per layer (a third of the S wavelength at f = 10: order 4 keeps the dispersion "
+                         "error small)")
     ap.add_argument("--source-maxh", type=float, default=0.03)
     ap.add_argument("--surface-spacing", type=float, default=0.005)
     ap.add_argument("--boreholes", type=int, default=25)
     ap.add_argument("--borehole-spacing", type=float, default=0.02)
     ap.add_argument("--kernel", default="point", choices=["point", "ball", "gaussian"], help="sensor model")
     ap.add_argument("--radius", type=float, default=0.01, help="radius of local averages (ball, gaussian)")
-    ap.add_argument("--noise-level", type=float, default=0.1,
+    ap.add_argument("--noise-level", type=float, default=1.0,
                     help="noise standard deviation / root mean prior data variance")
     ap.add_argument("--tol", type=float, default=1e-8,
                     help="drop the directions of the factorisation with lam / sigma^2 below this")
