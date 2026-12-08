@@ -222,12 +222,13 @@ def main():
     ap.add_argument("--greedy-only", action="store_true", help="only compute the greedy sequence into --greedy")
     ap.add_argument("--warm", nargs="+", help="sweep(s) whose nearest smaller budget warm-starts the first budget")
     ap.add_argument("--seed", type=int, default=5)
+    ap.add_argument("--device", default="cpu", help="torch device of the design linear algebra (cpu, cuda)")
     ap.add_argument("--out", help=".json (rewritten after every budget) or .jsonl (one line per budget, appended)")
     ap.add_argument("--resume", action="store_true",
                     help="keep the budgets already in --out and warm-start from the nearest smaller stored one")
     args = ap.parse_args()
     f = np.load(args.factors)
-    J = oed.AOptimal.from_factors(f["r"] / args.noise_scale, f["chat"], f["sensors"], device="cpu")
+    J = oed.AOptimal.from_factors(f["r"] / args.noise_scale, f["chat"], f["sensors"], device=args.device)
     trace0 = prior_trace(args, f)
     level = float(f["noise_level"]) if "noise_level" in f else setup_record(args).get("args", {}).get("noise_level")
     sigma = None if level is None else level * args.noise_scale  # noise standard deviation / root mean data variance
@@ -278,11 +279,11 @@ def main():
         rec["time"] = time.time() - t0
         rows[k] = known[k] = rec
 
-        def show(v):
-            return f"{v:9.4f}" if v is not None else f"{'failed':>9}"
+        def show(v, missing="failed"):
+            return f"{v:9.4f}" if v is not None else f"{missing:>9}"
 
         print(f"{k:4d} {rec['relaxed']:13.6f} {rec['dominant']:4d} {rec['free']:4d} {show(rec['dc_rel'])} "
-              f"{show(rec['rounding_rel'])} {show(rec['pcont_rel'])} {show(rec.get('greedy_rel'))} "
+              f"{show(rec['rounding_rel'])} {show(rec['pcont_rel'])} {show(rec.get('greedy_rel'), '-')} "
               f"{100 * rec['shared'] if rec['shared'] is not None else float('nan'):5.0f}%"
               + (f"  uniform start {rec['dc_uniform_rel']:.4f}" if "dc_uniform" in rec else "")
               + (f"  random starts {np.min(rec['dc_random_rel']):.4f}..{np.max(rec['dc_random_rel']):.4f}"
