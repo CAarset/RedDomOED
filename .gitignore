@@ -213,3 +213,6 @@ __marimo__/
 
 # Output of the example scripts
 results/
+
+# Manuscripts in preparation: kept locally, never committed
+paper/

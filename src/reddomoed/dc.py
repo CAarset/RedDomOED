@@ -4,7 +4,8 @@ The budget is written as the difference-of-convex penalty rho (||w||_1 - |||w|||
 of the kappa largest entries (Gotoh, Takeda & Tono 2018). For rho above L = ||C_hat||_2 max_k ||R_k||_F^2, a bound on
 the gradient of J, the penalty is exact, and each step of the DC algorithm (linearising -rho |||.|||_kappa at the
 current weights) is the relaxed problem restricted to the kappa sensors of largest weight: convex, certified by
-Theorem 3, and independent of rho (see the DC manuscript). The method is therefore the cardinality schedule
+Theorem 3, and independent of rho (proofs in the accompanying manuscript). The method is therefore the cardinality
+schedule
 
     T_0 = supp w_0,  kappa_0 = |T_0|,  kappa_{j+1} = max(k, floor(theta kappa_j)),
     T_{j+1} = the kappa_{j+1} largest weights of w_j within T_j (ties: smallest gradient),
